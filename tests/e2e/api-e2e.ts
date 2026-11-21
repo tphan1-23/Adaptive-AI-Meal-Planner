@@ -120,6 +120,54 @@ async function main() {
     const shop = await call("/api/shopping-list");
     check("shopping list has items", shop.status === 200 && shop.body?.items?.length > 0, `status ${shop.status}`);
     check("signals endpoint answers", (await call("/api/signals")).status === 200);
+
+    console.log("\n6. Photos and favorites");
+    const recipeId: string = detail.body.recipe.id;
+    check("recipe detail carries imageUrl and isFavorite", "imageUrl" in detail.body.recipe && detail.body.recipe.isFavorite === false);
+    check("plan entries carry imageUrl", "imageUrl" in (afterPlan[0]?.recipe ?? {}));
+    check("empty favorites list at first", (await call("/api/favorites")).body?.favorites?.length === 0);
+    check("saving a recipe -> 201", (await call("/api/favorites", { json: { recipeId } })).status === 201);
+    check("saving it again -> 200", (await call("/api/favorites", { json: { recipeId } })).status === 200);
+    const favs = (await call("/api/favorites")).body?.favorites ?? [];
+    check("saved list has the recipe once", favs.length === 1 && favs[0].id === recipeId && "imageUrl" in favs[0]);
+    check("entry detail now says isFavorite", (await call(`/api/entries/${entry.id}`)).body?.recipe?.isFavorite === true);
+    check("saving an unknown recipe -> 404", (await call("/api/favorites", { json: { recipeId: "nope" } })).status === 404);
+    check("removing it works", (await call("/api/favorites", { method: "DELETE", json: { recipeId } })).status === 200 && (await call("/api/favorites")).body?.favorites?.length === 0);
+
+    console.log("\n7. Logging other food");
+    const todayIso = iso(today);
+    const food = await call("/api/meal-logs", { json: { status: "ad_hoc", calories: 320, mealType: "snack", date: todayIso, note: "test snack" } });
+    check("other food logged (201)", food.status === 201, `status ${food.status} ${food.body?.error ?? ""}`);
+    const dayLogs = (await call(`/api/meal-logs?from=${todayIso}&to=${todayIso}`)).body?.logs ?? [];
+    check("it appears in today's logs with its note", dayLogs.some((l: { id: string; note: string }) => l.id === food.body?.log?.id && l.note === "test snack"));
+    check("calories above 5000 are refused", (await call("/api/meal-logs", { json: { status: "ad_hoc", calories: 9000, mealType: "snack", date: todayIso } })).status === 400);
+    check("it can be removed", (await call("/api/meal-logs", { method: "DELETE", json: { id: food.body?.log?.id } })).status === 200);
+
+    console.log("\n8. Choosing equipment to convert for");
+    const conv2 = await call("/api/convert", { json: { entryId: entries[2].id, equipment: ["stovetop"] } });
+    check("convert for a chosen appliance answers 200", conv2.status === 200 && Array.isArray(conv2.body?.steps) && conv2.body.steps.length > 0, `status ${conv2.status}`);
+    check("answer says which equipment was used", Array.isArray(conv2.body?.equipment) && conv2.body.equipment.includes("stovetop"));
+    check("an unknown appliance is refused", (await call("/api/convert", { json: { entryId: entries[2].id, equipment: ["toaster"] } })).status === 400);
+    check("an empty equipment list is refused", (await call("/api/convert", { json: { entryId: entries[2].id, equipment: [] } })).status === 400);
+
+    console.log("\n9. Editing settings keeps the calorie target unless body or goal changes");
+    const p0 = (await call("/api/profile")).body.profile;
+    const body = { heightCm: p0.heightCm, weightKg: p0.weightKg, age: p0.age, sex: p0.sex, activityLevel: p0.activityLevel, goal: p0.goal, goalRateKg: p0.goalRateKg, cuisines: p0.cuisines, diet: p0.diet, allergies: p0.allergies, equipment: p0.equipment };
+    const afterDiet = await call("/api/profile", { method: "PUT", json: { ...body, diet: "vegan", equipment: ["oven"] } });
+    check("changing diet and equipment keeps the target", afterDiet.body?.profile?.calorieTarget === p0.calorieTarget, `${p0.calorieTarget} -> ${afterDiet.body?.profile?.calorieTarget}`);
+    const afterAge = await call("/api/profile", { method: "PUT", json: { ...body, age: p0.age + 5 } });
+    check("changing age recomputes the target", afterAge.status === 200 && afterAge.body?.profile?.calorieTarget !== p0.calorieTarget, `${p0.calorieTarget} -> ${afterAge.body?.profile?.calorieTarget}`);
+
+    console.log("\n10. Deleting the account");
+    check("missing confirmation -> 400", (await call("/api/account", { method: "DELETE", json: { password } })).status === 400);
+    check("wrong password -> 403 and nothing deleted", (await call("/api/account", { method: "DELETE", json: { confirm: "DELETE", password: "not-it" } })).status === 403 && (await prisma.profile.count({ where: { id: userId! } })) === 1);
+    check("no login -> 401", (await call("/api/account", { method: "DELETE", json: { confirm: "DELETE", password }, auth: false })).status === 401);
+    const del = await call("/api/account", { method: "DELETE", json: { confirm: "DELETE", password } });
+    check("correct password deletes the account", del.status === 200 && del.body?.deleted === true, `status ${del.status} ${del.body?.error ?? ""}`);
+    check("profile and data are gone", (await prisma.profile.count({ where: { id: userId! } })) === 0 && (await prisma.planEntry.count({ where: { userId: userId! } })) === 0);
+    check("the login is gone too", (await admin.auth.admin.getUserById(userId!)).data.user === null);
+    check("the old token no longer works", (await call("/api/profile")).status === 401);
+    userId = null; // already deleted by the endpoint, nothing left to clean up
   } finally {
     // Clean up even if a step threw: profile rows first (cascade), then the auth user.
     if (userId) {

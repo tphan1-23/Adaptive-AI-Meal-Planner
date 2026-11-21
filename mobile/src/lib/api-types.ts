@@ -8,6 +8,8 @@ export type EntryRecipe = {
   fatG: number | null;
   tags: string[];
   equipment: string[];
+  /** A photo of the dish, or null when none matches (clients then show an illustration). */
+  imageUrl: string | null;
 };
 
 export type Entry = {
@@ -24,8 +26,14 @@ export type Plan = { id: string; weekStart: string; calorieTarget: number; entri
 
 export type Profile = {
   id: string;
-  weightKg: number;
-  goal: "lose" | "maintain" | "gain";
+  heightCm: number | null;
+  weightKg: number | null;
+  age: number | null;
+  sex: "male" | "female" | null;
+  activityLevel: "sedentary" | "light" | "moderate" | "active" | "very_active" | null;
+  goal: "lose" | "maintain" | "gain" | null;
+  goalRateKg: number | null;
+  cuisines: string[];
   diet: string | null;
   allergies: string[];
   equipment: string[];
@@ -37,9 +45,24 @@ export type WeighIn = { id: string; weightKg: number; loggedAt: string };
 export type MealLog = {
   id: string;
   entryId: string | null;
+  mealType?: string;
   status: "eaten_as_planned" | "skipped" | "modified" | "ad_hoc";
+  recipe?: { id: string; name: string } | null;
   calories: number;
+  note?: string | null;
   date: string;
+};
+
+export type SavedRecipe = {
+  id: string;
+  name: string;
+  calories: number;
+  proteinG: number | null;
+  carbsG: number | null;
+  fatG: number | null;
+  tags: string[];
+  imageUrl: string | null;
+  savedAt: string;
 };
 
 export type AdherenceSummary = {

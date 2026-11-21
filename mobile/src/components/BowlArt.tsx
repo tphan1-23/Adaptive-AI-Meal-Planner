@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Image } from "react-native";
 import Svg, { Circle, Ellipse, G, Path, Rect } from "react-native-svg";
 import { dishKind } from "@/lib/dish-art";
@@ -17,8 +18,9 @@ export default function BowlArt({
   tags?: string[];
   imageUrl?: string | null;
 }) {
-  if (imageUrl) {
-    return <Image source={{ uri: imageUrl }} accessibilityLabel={name ? `Photo of ${name}` : "Photo of the recipe"} style={{ width: "100%", height: "100%", borderRadius: 28 }} resizeMode="cover" />;
+  const [failed, setFailed] = useState(false); // if a photo cannot load, fall back to the illustration
+  if (imageUrl && !failed) {
+    return <Image source={{ uri: imageUrl }} accessibilityLabel={name ? `Photo of ${name}` : "Photo of the recipe"} style={{ width: "100%", height: "100%", borderRadius: 28 }} resizeMode="cover" onError={() => setFailed(true)} />;
   }
   const kind = dishKind(name, tags);
   return (
@@ -44,26 +46,26 @@ export default function BowlArt({
       )}
       {kind === "salad" && (
         <G>
-          <G fill="#6BA05A"><Ellipse cx="160" cy="170" rx="44" ry="22" rotation="-30" origin="160, 170" /><Ellipse cx="236" cy="168" rx="44" ry="22" rotation="30" origin="236, 168" /><Ellipse cx="200" cy="244" rx="46" ry="22" /></G>
-          <G fill="#8FC27A"><Ellipse cx="210" cy="206" rx="30" ry="16" rotation="20" origin="210, 206" /><Ellipse cx="150" cy="226" rx="26" ry="14" rotation="-20" origin="150, 226" /></G>
+          <G fill="#6BA05A"><Ellipse cx="160" cy="170" rx="44" ry="22" transform="rotate(-30 160 170)" /><Ellipse cx="236" cy="168" rx="44" ry="22" transform="rotate(30 236 168)" /><Ellipse cx="200" cy="244" rx="46" ry="22" /></G>
+          <G fill="#8FC27A"><Ellipse cx="210" cy="206" rx="30" ry="16" transform="rotate(20 210 206)" /><Ellipse cx="150" cy="226" rx="26" ry="14" transform="rotate(-20 150 226)" /></G>
           <G fill="#D92D20"><Circle cx="186" cy="190" r="15" /><Circle cx="250" cy="220" r="15" /><Circle cx="150" cy="150" r="12" /></G>
           <G fill="#F5D76E"><Circle cx="230" cy="150" r="10" /><Circle cx="170" cy="262" r="10" /></G>
         </G>
       )}
       {kind === "protein" && (
         <G>
-          <Ellipse cx="190" cy="196" rx="76" ry="52" fill="#A5622F" rotation="-18" origin="190, 196" />
-          <Ellipse cx="184" cy="188" rx="58" ry="36" fill="#C47A3F" rotation="-18" origin="184, 188" />
+          <Ellipse cx="190" cy="196" rx="76" ry="52" fill="#A5622F" transform="rotate(-18 190 196)" />
+          <Ellipse cx="184" cy="188" rx="58" ry="36" fill="#C47A3F" transform="rotate(-18 184 188)" />
           <G fill="none" stroke="#6BA05A" strokeWidth="12" strokeLinecap="round"><Path d="M250 240l50 30" /><Path d="M236 262l50 30" /><Path d="M262 218l44 20" /></G>
           <Circle cx="132" cy="262" r="24" fill="#F5D76E" />
         </G>
       )}
       {kind === "bowl" && (
         <G>
-          <G fill="#D92D20"><Rect x="138" y="108" width="38" height="38" rx="8" rotation="18" origin="157, 127" /><Rect x="222" y="132" width="38" height="38" rx="8" rotation="-10" origin="241, 151" /><Rect x="206" y="206" width="38" height="38" rx="8" rotation="24" origin="225, 225" /></G>
-          <G fill="#F4958D"><Rect x="184" y="92" width="34" height="34" rx="8" rotation="-14" origin="201, 109" /><Rect x="160" y="160" width="34" height="34" rx="8" rotation="30" origin="177, 177" /><Rect x="250" y="190" width="30" height="30" rx="7" rotation="8" origin="265, 205" /></G>
+          <G fill="#D92D20"><Rect x="138" y="108" width="38" height="38" rx="8" transform="rotate(18 157 127)" /><Rect x="222" y="132" width="38" height="38" rx="8" transform="rotate(-10 241 151)" /><Rect x="206" y="206" width="38" height="38" rx="8" transform="rotate(24 225 225)" /></G>
+          <G fill="#F4958D"><Rect x="184" y="92" width="34" height="34" rx="8" transform="rotate(-14 201 109)" /><Rect x="160" y="160" width="34" height="34" rx="8" transform="rotate(30 177 177)" /><Rect x="250" y="190" width="30" height="30" rx="7" transform="rotate(8 265 205)" /></G>
           <G fill="#E3C28F"><Circle cx="118" cy="214" r="12" /><Circle cx="144" cy="238" r="12" /><Circle cx="112" cy="250" r="12" /><Circle cx="170" cy="262" r="12" /><Circle cx="196" cy="286" r="12" /></G>
-          <G fill="#2E2E2E"><Ellipse cx="262" cy="258" rx="30" ry="14" rotation="-28" origin="262, 258" /><Ellipse cx="236" cy="288" rx="28" ry="13" rotation="20" origin="236, 288" /><Ellipse cx="288" cy="232" rx="24" ry="11" rotation="-50" origin="288, 232" /></G>
+          <G fill="#2E2E2E"><Ellipse cx="262" cy="258" rx="30" ry="14" transform="rotate(-28 262 258)" /><Ellipse cx="236" cy="288" rx="28" ry="13" transform="rotate(20 236 288)" /><Ellipse cx="288" cy="232" rx="24" ry="11" transform="rotate(-50 288 232)" /></G>
         </G>
       )}
     </Svg>

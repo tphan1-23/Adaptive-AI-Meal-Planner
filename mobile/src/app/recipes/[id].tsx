@@ -1,13 +1,16 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
-import { Pressable, Text, TextInput, View } from "react-native";
+import { Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Path } from "react-native-svg";
-import { Button, ErrorText, Muted, Page, Sheet, Spinner } from "@/components/ui";
+import BowlArt from "@/components/BowlArt";
+import { LogMealSheet } from "@/components/MealSheets";
+import { Button, Chip, ErrorText, Muted, Page, Sheet, Spinner } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
 import type { Entry, MealLog, Profile } from "@/lib/api-types";
-import { addDays, dayKey, isoDay, parseDay } from "@/lib/dates";
+import { addDays, dayKey, isoDay } from "@/lib/dates";
 import { c } from "@/lib/theme";
+import { EQUIPMENT, cap, niceName, toggle } from "@/lib/vocab";
 
 type Recipe = {
   id: string;
@@ -16,18 +19,20 @@ type Recipe = {
   proteinG: number | null;
   ingredients: { name: string; quantity: number; unit: string }[];
   steps: string[];
+  tags: string[];
   equipment: string[];
-  allergens: string[];
-  diets: string[];
+  imageUrl: string | null;
+  isFavorite: boolean;
 };
 type Detail = {
   entry: Entry;
   recipe: Recipe;
   convertedSteps: string[];
+  convertedForEquipment: string[];
   modifiedRecipe: Partial<Recipe> | null;
 };
+type Substitute = { name: string; quality: "close" | "rough"; grams: number; note: string };
 
-const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 // Dataset recipes carry placeholder quantities ("1 item"): show only real ones.
 const qty = (i: Recipe["ingredients"][number]) => (i.unit === "item" ? "" : `${+i.quantity.toFixed(2)} ${i.unit}`);
 
@@ -41,10 +46,12 @@ export default function RecipeScreen() {
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<"ingr" | "method">("method");
   const [showOriginal, setShowOriginal] = useState(false);
+  const [cookWith, setCookWith] = useState<string[]>([]);
   const [converting, setConverting] = useState(false);
   const [convertNote, setConvertNote] = useState<string | null>(null);
   const [favorite, setFavorite] = useState(false);
   const [logOpen, setLogOpen] = useState(false);
+  const [swapIngredient, setSwapIngredient] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setState("loading");
@@ -52,6 +59,8 @@ export default function RecipeScreen() {
       const [d, p] = await Promise.all([api<Detail>(`/api/entries/${id}`), api<{ profile: Profile | null }>("/api/profile")]);
       setDetail(d);
       setProfile(p.profile);
+      setFavorite(d.recipe.isFavorite);
+      setCookWith(d.convertedForEquipment.length > 0 ? d.convertedForEquipment : (p.profile?.equipment ?? []));
       const day = dayKey(d.entry.date);
       const logs = await api<{ logs: MealLog[] }>(`/api/meal-logs?from=${day}&to=${day}`).catch(() => ({ logs: [] as MealLog[] }));
       setExistingLog(logs.logs.find((l) => l.entryId === d.entry.id) ?? null);
@@ -67,12 +76,13 @@ export default function RecipeScreen() {
   }, [load]);
 
   async function convert() {
+    if (cookWith.length === 0) return setConvertNote("Pick at least one appliance to cook with.");
     setConverting(true);
     setConvertNote(null);
     try {
-      const res = await api<{ available: boolean; steps: string[]; note: string }>("/api/convert", { method: "POST", json: { entryId: id } });
+      const res = await api<{ available: boolean; steps: string[]; note: string; equipment: string[] }>("/api/convert", { method: "POST", json: { entryId: id, equipment: cookWith } });
       if (!res.available) setConvertNote(res.note || "We couldn't convert this one right now. The original steps are shown.");
-      else setDetail((d) => (d ? { ...d, convertedSteps: res.steps } : d));
+      else setDetail((d) => (d ? { ...d, convertedSteps: res.steps, convertedForEquipment: res.equipment ?? cookWith } : d));
       setShowOriginal(false);
     } catch (e) {
       setConvertNote(e instanceof ApiError && e.status === 429 ? "Please wait a minute and try again." : (e as Error).message);
@@ -86,7 +96,7 @@ export default function RecipeScreen() {
     const next = !favorite;
     setFavorite(next); // update right away, undo if it fails
     try {
-      if (next) await api("/api/signals", { method: "POST", json: { recipeId: detail.recipe.id, type: "favorite" } });
+      await api("/api/favorites", { method: next ? "POST" : "DELETE", json: { recipeId: detail.recipe.id } });
     } catch {
       setFavorite(!next);
     }
@@ -94,13 +104,13 @@ export default function RecipeScreen() {
 
   const header = (
     <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginHorizontal: -10 }}>
-      <Pressable accessibilityRole="button" accessibilityLabel="Back to today" onPress={() => (router.canGoBack() ? router.back() : router.replace("/today"))} style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => (router.canGoBack() ? router.back() : router.replace("/today"))} style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}>
         <Svg width={22} height={22} viewBox="0 0 24 24" fill="none" stroke={c.ink} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round">
           <Path d="M15 5 8 12l7 7" />
         </Svg>
       </Pressable>
       {state === "ready" && (
-        <Pressable accessibilityRole="button" accessibilityLabel="Favorite" accessibilityState={{ selected: favorite }} onPress={toggleFavorite} style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}>
+        <Pressable accessibilityRole="button" accessibilityLabel={favorite ? "Remove from saved recipes" : "Save recipe"} accessibilityState={{ selected: favorite }} onPress={toggleFavorite} style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}>
           <Svg width={24} height={24} viewBox="0 0 24 24" fill={favorite ? c.brand : "none"} stroke={favorite ? c.brand : c.ink} strokeWidth={2} strokeLinejoin="round">
             <Path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.5A4 4 0 0 1 19 10c0 5.600-7 10-7 10Z" />
           </Svg>
@@ -128,16 +138,18 @@ export default function RecipeScreen() {
   const ingredients = shown.ingredients ?? [];
   const converted = detail.convertedSteps.length > 0 && !showOriginal;
   const steps = converted ? detail.convertedSteps : shown.steps ?? [];
-  const mine = new Set(profile?.equipment ?? []);
-  const missing = (shown.equipment ?? []).filter((e) => !mine.has(e));
-  const safeFor = [...(profile?.allergies ?? []).map((a) => cap(a))];
+  const safeFor = (profile?.allergies ?? []).map(cap);
   const tomorrow = isoDay(addDays(new Date(), 1));
   const canLog = dayKey(entry.date) <= tomorrow;
+  const needs = (shown.equipment ?? []).filter((e) => !(profile?.equipment ?? []).includes(e));
 
   return (
     <View style={{ flex: 1, backgroundColor: c.white }}>
       <Page bottom={24}>
         {header}
+        <View style={{ height: 200, borderRadius: 28, backgroundColor: c.surface, alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
+          <BowlArt size={170} name={shown.name} tags={shown.tags} imageUrl={recipe.imageUrl} />
+        </View>
         <View style={{ gap: 10 }}>
           <Text accessibilityRole="header" style={{ fontSize: 30, lineHeight: 33, fontWeight: "600", letterSpacing: -0.8 }}>
             {shown.name}
@@ -170,35 +182,46 @@ export default function RecipeScreen() {
         {tab === "ingr" ? (
           <View style={{ borderBottomWidth: 1, borderBottomColor: c.line }}>
             {ingredients.map((i, n) => (
-              <View key={`${i.name}-${n}`} style={{ flexDirection: "row", justifyContent: "space-between", paddingVertical: 14, borderTopWidth: 1, borderTopColor: c.line }}>
-                <Text style={{ fontSize: 16, flex: 1 }}>{cap(i.name)}</Text>
-                <Text style={{ fontSize: 16, color: c.muted }}>{qty(i)}</Text>
+              <View key={`${i.name}-${n}`} style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 10, borderTopWidth: 1, borderTopColor: c.line, minHeight: 56 }}>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 16 }}>{cap(i.name)}</Text>
+                  {qty(i) ? <Text style={{ fontSize: 13, color: c.muted }}>{qty(i)}</Text> : null}
+                </View>
+                <Pressable accessibilityRole="button" accessibilityLabel={`Find a swap for ${i.name}`} onPress={() => setSwapIngredient(i.name)} style={{ height: 36, paddingHorizontal: 14, borderRadius: 18, borderWidth: 1, borderColor: c.line, justifyContent: "center" }}>
+                  <Text style={{ fontSize: 13, fontWeight: "600" }}>Swap</Text>
+                </Pressable>
               </View>
             ))}
             <Button title="See shopping list" variant="outline" onPress={() => router.push("/shopping")} style={{ marginVertical: 16 }} />
           </View>
         ) : (
-          <View>
-            {!converted && missing.length > 0 && detail.convertedSteps.length === 0 && (
-              <View style={{ backgroundColor: c.surface, borderRadius: 18, padding: 16, marginBottom: 8 }}>
-                <Text style={{ fontSize: 14, lineHeight: 21 }}>
-                  <Text style={{ fontWeight: "600" }}>This recipe uses {missing.map((m) => m.replace("-", " ")).join(", ")}. </Text>
-                  <Text style={{ color: c.muted }}>{(profile?.equipment.length ?? 0) > 0 ? `Your kitchen has ${(profile?.equipment ?? []).map((m) => m.replace("-", " ")).join(", ")}.` : "Add your equipment in your profile to convert."}</Text>
-                </Text>
-                {(profile?.equipment.length ?? 0) > 0 && <Button title="Convert for my kitchen" onPress={convert} loading={converting} style={{ marginTop: 12, minHeight: 48 }} />}
-                {converting && <Muted style={{ marginTop: 10, fontSize: 13 }}>This can take up to 30 seconds.</Muted>}
-                {convertNote ? <Muted style={{ marginTop: 10, fontSize: 13 }}>{convertNote}</Muted> : null}
+          <View style={{ gap: 12 }}>
+            <View style={{ backgroundColor: c.surface, borderRadius: 18, padding: 16, gap: 12 }}>
+              <Text style={{ fontSize: 15, fontWeight: "600" }}>Cook it a different way</Text>
+              <Muted style={{ fontSize: 13 }}>
+                {needs.length > 0 ? `This recipe uses ${needs.map(niceName).join(", ").toLowerCase()}. ` : ""}
+                Pick what you want to use and we'll rewrite the steps for it.
+              </Muted>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                {Object.entries(EQUIPMENT).map(([k, label]) => <Chip key={k} label={label} selected={cookWith.includes(k)} onPress={() => setCookWith(toggle(cookWith, k))} />)}
               </View>
-            )}
+              <Button title={detail.convertedSteps.length > 0 ? "Convert again" : "Convert steps"} onPress={convert} loading={converting} style={{ minHeight: 48 }} />
+              {converting && <Muted style={{ fontSize: 13 }}>This can take up to 30 seconds.</Muted>}
+              {convertNote ? <Muted style={{ fontSize: 13 }}>{convertNote}</Muted> : null}
+            </View>
+
             {detail.convertedSteps.length > 0 && (
-              <View style={{ backgroundColor: converted ? c.brandSoft : c.surface, borderRadius: 18, padding: 16, marginBottom: 8 }}>
+              <View style={{ backgroundColor: converted ? c.brandSoft : c.surface, borderRadius: 18, padding: 16 }}>
                 <Text style={{ fontSize: 14, lineHeight: 21 }}>
-                  <Text style={{ fontWeight: "600", color: converted ? c.brandDark : c.ink }}>{converted ? "Converted for your kitchen. " : "Original steps. "}</Text>
+                  <Text style={{ fontWeight: "600", color: converted ? c.brandDark : c.ink }}>
+                    {converted ? `Converted for ${detail.convertedForEquipment.map((e) => e.replace("-", " ")).join(", ")}. ` : "Original steps. "}
+                  </Text>
                   <Text style={{ color: c.muted }}>{converted ? "The AI adjusted the steps, so check times the first time." : "Tap below to see the converted steps again."}</Text>
                 </Text>
                 <Button title={converted ? "Show original" : "Show converted"} variant="outline" onPress={() => setShowOriginal(converted)} style={{ marginTop: 12, minHeight: 48 }} />
               </View>
             )}
+
             {steps.length === 0 && <Muted style={{ paddingVertical: 16 }}>No steps for this recipe.</Muted>}
             {steps.map((s, n) => (
               <View key={n} style={{ flexDirection: "row", gap: 16, paddingVertical: 18, borderTopWidth: 1, borderTopColor: c.line }}>
@@ -213,67 +236,45 @@ export default function RecipeScreen() {
       </Page>
 
       <View style={{ padding: 20, paddingBottom: insets.bottom + 12, borderTopWidth: 1, borderTopColor: c.line, backgroundColor: c.white }}>
-        <Button
-          title={existingLog ? `Logged: ${existingLog.status === "skipped" ? "skipped" : existingLog.status === "modified" ? "changed" : "ate it"} (edit)` : "Log this meal"}
-          onPress={() => setLogOpen(true)}
-          disabled={!canLog}
-        />
+        <Button title={existingLog ? `Logged: ${existingLog.status === "skipped" ? "skipped" : existingLog.status === "modified" ? "changed" : "ate it"} (edit)` : "Log this meal"} onPress={() => setLogOpen(true)} disabled={!canLog} />
         {!canLog && <Muted style={{ textAlign: "center", marginTop: 8, fontSize: 13 }}>You can log a meal up to tomorrow.</Muted>}
       </View>
 
-      {logOpen && <LogSheet entryId={entry.id} planned={Math.round(shown.calories)} existing={existingLog} onClose={() => setLogOpen(false)} onSaved={(l) => { setExistingLog(l); setLogOpen(false); }} />}
+      {logOpen && <LogMealSheet entryId={entry.id} planned={Math.round(shown.calories)} existing={existingLog} onClose={() => setLogOpen(false)} onSaved={(l) => { setExistingLog(l); setLogOpen(false); }} />}
+      {swapIngredient && <IngredientSheet entryId={entry.id} ingredient={swapIngredient} onClose={() => setSwapIngredient(null)} />}
     </View>
   );
 }
 
-function LogSheet({ entryId, planned, existing, onClose, onSaved }: { entryId: string; planned: number; existing: MealLog | null; onClose: () => void; onSaved: (l: MealLog | null) => void }) {
-  const [changing, setChanging] = useState(false);
-  const [kcal, setKcal] = useState(String(planned));
-  const [busy, setBusy] = useState<string | null>(null);
+/** Suggested replacements for one ingredient: matched on calories and macros in code, never containing the user's allergens. */
+function IngredientSheet({ entryId, ingredient, onClose }: { entryId: string; ingredient: string; onClose: () => void }) {
+  const [subs, setSubs] = useState<Substitute[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  async function save(status: "eaten_as_planned" | "skipped" | "modified") {
-    const calories = Number(kcal);
-    if (status === "modified" && !(Number.isFinite(calories) && calories >= 0 && calories <= 5000)) return setError("Enter calories between 0 and 5000.");
-    setBusy(status);
-    setError(null);
-    try {
-      const res = await api<{ log: MealLog }>("/api/meal-logs", { method: "POST", json: { entryId, status, ...(status === "modified" ? { calories } : {}) } });
-      onSaved(res.log);
-    } catch (e) {
-      setError((e as Error).message);
-      setBusy(null);
-    }
-  }
-
-  async function undo() {
-    if (!existing) return;
-    setBusy("undo");
-    try {
-      await api("/api/meal-logs", { method: "DELETE", json: { id: existing.id } });
-      onSaved(null);
-    } catch (e) {
-      setError((e as Error).message);
-      setBusy(null);
-    }
-  }
+  useEffect(() => {
+    api<{ substitutes: Substitute[] }>("/api/substitute", { method: "POST", json: { entryId, ingredient } })
+      .then((r) => setSubs(r.substitutes))
+      .catch((e) => {
+        const status = e instanceof ApiError ? e.status : 0;
+        if (status === 422 || status === 404) setSubs([]); // nothing we can match
+        else setError(status === 429 ? "Please wait a minute and try again." : (e as Error).message);
+      });
+  }, [entryId, ingredient]);
 
   return (
-    <Sheet title="Log this meal" onClose={onClose}>
-      <Muted style={{ marginBottom: 14 }}>This feeds your Progress charts. You can change it later.</Muted>
-      <View style={{ gap: 10 }}>
-        <Button title="I ate it as planned" onPress={() => save("eaten_as_planned")} loading={busy === "eaten_as_planned"} />
-        {changing ? (
-          <View style={{ gap: 10 }}>
-            <TextInput accessibilityLabel="Calories you ate" value={kcal} onChangeText={setKcal} keyboardType="number-pad" style={{ height: 50, borderWidth: 1, borderColor: c.line, borderRadius: 25, paddingHorizontal: 18, fontSize: 16 }} />
-            <Button title="Save what I ate" variant="dark" onPress={() => save("modified")} loading={busy === "modified"} />
+    <Sheet title={`Swap ${ingredient}`} onClose={onClose}>
+      <Muted style={{ marginBottom: 12 }}>Close swaps by calories and nutrition, checked against your allergies and diet.</Muted>
+      {!subs && !error && <View style={{ paddingVertical: 28 }}><Spinner /></View>}
+      {subs && subs.length === 0 && <Muted style={{ paddingVertical: 12 }}>No close swap for this one. It's best kept as it is.</Muted>}
+      {subs?.map((s) => (
+        <View key={s.name} style={{ paddingVertical: 12, borderTopWidth: 1, borderTopColor: c.line, gap: 4 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            <Text style={{ fontSize: 16, fontWeight: "600" }}>{cap(s.name)}</Text>
+            {s.quality === "rough" && <Text style={{ fontSize: 12, color: c.muted, borderWidth: 1, borderColor: c.line, borderRadius: 10, paddingHorizontal: 8, paddingVertical: 2 }}>rougher match</Text>}
           </View>
-        ) : (
-          <Button title="I changed it" variant="outline" onPress={() => setChanging(true)} />
-        )}
-        <Button title="I skipped it" variant="outline" onPress={() => save("skipped")} loading={busy === "skipped"} />
-        {existing && <Button title="Remove my log" variant="outline" onPress={undo} loading={busy === "undo"} />}
-      </View>
+          <Muted style={{ fontSize: 14 }}>{s.note}</Muted>
+        </View>
+      ))}
       <ErrorText>{error}</ErrorText>
     </Sheet>
   );

@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import {
   ActivityIndicator,
   Modal,
@@ -194,11 +194,10 @@ export const Muted = ({ children, style }: { children: ReactNode; style?: StyleP
 /** Bottom sheet over a dimmed screen (swap, log a meal). */
 export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const insets = useSafeAreaInsets();
-  useEffect(() => undefined, []);
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
       <View style={{ flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(20,20,20,0.45)" }}>
-        <Pressable accessibilityLabel="Close" style={{ flex: 1 }} onPress={onClose} />
+        <Pressable accessibilityLabel="Dismiss" style={{ flex: 1 }} onPress={onClose} />
         <View style={{ backgroundColor: c.white, borderTopLeftRadius: 28, borderTopRightRadius: 28, padding: 20, paddingBottom: insets.bottom + 24 }}>
           <View style={{ alignSelf: "center", width: 40, height: 5, borderRadius: 3, backgroundColor: "#D9D9D6", marginBottom: 14 }} />
           <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>

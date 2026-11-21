@@ -15,7 +15,8 @@
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "import:foodcom": "tsx scripts/import-foodcom.ts",
-    "import:usda": "tsx scripts/import-usda.ts"
+    "import:usda": "tsx scripts/import-usda.ts",
+    "build:dish-photos": "tsx scripts/build-dish-photos.ts"
   },
   "dependencies": {
     "@google/generative-ai": "^0.21.0",

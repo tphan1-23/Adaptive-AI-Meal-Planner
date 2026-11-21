@@ -15,6 +15,8 @@ import { rankRecipes } from "./rank";
 import { ingredientNamesOf, modificationFits, namesBreakRules, recipeFits } from "./safety";
 import { applyWish, ingredientsMentionAvoided, searchTerms, type ParsedWish, parseWish } from "./wish";
 import { addDays, isoOf, mondayOf, toDate, todayIso } from "./week";
+import { isFavorite } from "../favorites/service";
+import { photoFor } from "../recipes/dish-photos";
 
 /** Columns the planner needs. No steps or ingredients, which keeps candidate loads light. */
 const RECIPE_SELECT = {
@@ -125,7 +127,7 @@ export function formatEntry(e: EntryRow) {
     date: isoOf(e.date),
     mealType: e.mealType,
     position: e.position,
-    recipe: e.recipe,
+    recipe: { ...e.recipe, imageUrl: photoFor(e.recipe.name)?.url ?? null },
     converted: e.convertedSteps.length > 0,
     modified: e.modifiedRecipe !== null,
   };
@@ -447,6 +449,7 @@ export async function swapOptions(userId: string, entryId: string, request?: str
     proteinG: r.proteinG ?? null,
     tags: r.tags,
     note: describeOption(r, targetCalories, liked),
+    imageUrl: photoFor(r.name)?.url ?? null,
   }));
   return { options, matchedRequest, note };
 }
@@ -526,6 +529,8 @@ export async function getRecipeForUser(userId: string, recipeId: string) {
     equipment: r.equipment,
     allergens: r.allergens,
     diets: r.diets,
+    imageUrl: photoFor(r.name)?.url ?? null,
+    isFavorite: await isFavorite(userId, r.id),
   };
 }
 

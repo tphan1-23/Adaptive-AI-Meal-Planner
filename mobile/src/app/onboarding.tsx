@@ -7,26 +7,7 @@ import { Button, Chip, ErrorText, Input, Label, Muted, Segmented, Spinner } from
 import { api, ApiError } from "@/lib/api";
 import { dailyTarget, tdee, type ActivityLevel, type Goal, type Sex } from "@/lib/calories";
 import { c } from "@/lib/theme";
-
-// Exact values the backend accepts (src/server/db/vocab.ts), with display labels.
-const ACTIVITY: { value: ActivityLevel; label: string }[] = [
-  { value: "sedentary", label: "Sedentary: little or no exercise" },
-  { value: "light", label: "Light: 1 to 2 days" },
-  { value: "moderate", label: "Moderate: 3 to 5 days" },
-  { value: "active", label: "Active: 6 to 7 days" },
-  { value: "very_active", label: "Very active: hard daily training" },
-];
-const DIETS = { vegetarian: "Vegetarian", vegan: "Vegan", "gluten-free": "Gluten-free", "dairy-free": "Dairy-free" } as const;
-const ALLERGENS = { dairy: "Milk / dairy", egg: "Eggs", fish: "Fish", shellfish: "Shellfish", "tree-nut": "Tree nuts", peanut: "Peanuts", gluten: "Wheat / gluten", soy: "Soy", sesame: "Sesame" } as const;
-const EQUIPMENT = { stovetop: "Stovetop", oven: "Oven", "air-fryer": "Air fryer", microwave: "Microwave", grill: "Grill", "slow-cooker": "Slow cooker", "pressure-cooker": "Pressure cooker", "rice-cooker": "Rice cooker", steamer: "Steamer", blender: "Blender", "food-processor": "Food processor", "stand-mixer": "Stand mixer" } as const;
-const CUISINE_GROUPS: { name: string; items: Record<string, string> }[] = [
-  { name: "Asian cuisine", items: { chinese: "Chinese", japanese: "Japanese", korean: "Korean", vietnamese: "Việt Nam", thai: "Thai", filipino: "Filipino", indonesian: "Indonesian", malaysian: "Malaysian", indian: "Indian", kazakh: "Kazakh", asian: "Pan-Asian" } },
-  { name: "Americas", items: { american: "American", mexican: "Mexican", caribbean: "Caribbean", cuban: "Cuban", dominican: "Dominican" } },
-  { name: "European cuisine", items: { italian: "Italian", french: "French", greek: "Greek", spanish: "Spanish", german: "German", russian: "Russian" } },
-  { name: "Middle Eastern", items: { "middle-eastern": "Middle Eastern" } },
-];
-const PACE = { gentle: 0.25, steady: 0.5, faster: 0.75 } as const;
-type Pace = keyof typeof PACE;
+import { ACTIVITY, ALLERGENS, CUISINE_GROUPS, DIETS, EQUIPMENT, PACE, closestPace, toggle, type Pace } from "@/lib/vocab";
 
 type Form = {
   sex: Sex; age: string; heightCm: string; weightKg: string; activityLevel: ActivityLevel;
@@ -38,8 +19,6 @@ type Saved = { heightCm: number | null; weightKg: number | null; age: number | n
 
 const num = (s: string) => (s.trim() === "" ? NaN : Number(s.replace(",", ".")));
 const inRange = (n: number, lo: number, hi: number) => Number.isFinite(n) && n >= lo && n <= hi;
-const toggle = (list: string[], v: string) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
-const closestPace = (rate: number | null): Pace => (rate == null ? "steady" : (Object.entries(PACE).sort((a, b) => Math.abs(a[1] - rate) - Math.abs(b[1] - rate))[0][0] as Pace));
 
 export default function Onboarding() {
   const insets = useSafeAreaInsets();
@@ -106,16 +85,20 @@ export default function Onboarding() {
 
   return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: c.white }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 14, paddingHorizontal: 20, paddingTop: insets.top + 12, paddingBottom: 8 }}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={goBack} disabled={!goBack} style={{ width: 44, height: 44, marginLeft: -10, alignItems: "center", justifyContent: "center", opacity: goBack ? 1 : 0 }}>
-          <Svg width={22} height={22} viewBox="0 0 24 24" fill="none" stroke={c.ink} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round"><Path d="M15 5 8 12l7 7" /></Svg>
-        </Pressable>
-        <View style={{ flex: 1, flexDirection: "row", gap: 6 }} accessibilityLabel={`Step ${step} of 4`}>
-          {[1, 2, 3, 4].map((n) => <View key={n} style={{ flex: 1, height: 4, borderRadius: 2, backgroundColor: n <= step ? c.brand : c.line }} />)}
+      <View style={{ paddingHorizontal: 20, paddingTop: insets.top + 14 }}>
+        <View accessibilityRole="progressbar" accessibilityLabel={`Step ${step} of 4`} accessibilityValue={{ min: 1, max: 4, now: step }} style={{ flexDirection: "row", gap: 6 }}>
+          {[1, 2, 3, 4].map((n) => <View key={n} style={{ flex: 1, height: 6, borderRadius: 3, backgroundColor: n <= step ? c.brand : c.line }} />)}
+        </View>
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", height: 48, marginTop: 4 }}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={goBack} disabled={!goBack} style={{ width: 44, height: 44, marginLeft: -10, alignItems: "center", justifyContent: "center", opacity: goBack ? 1 : 0 }}>
+            <Svg width={22} height={22} viewBox="0 0 24 24" fill="none" stroke={c.ink} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round"><Path d="M15 5 8 12l7 7" /></Svg>
+          </Pressable>
+          <Text style={{ fontSize: 13, color: c.muted }}>Step {step} of 4</Text>
         </View>
       </View>
 
-      <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 32, gap: 22 }} keyboardShouldPersistTaps="handled">
+      {/* key={step}: each step starts at the top instead of keeping the previous step's scroll position */}
+      <ScrollView key={step} contentContainerStyle={{ padding: 20, paddingTop: 8, paddingBottom: 32, gap: 22 }} keyboardShouldPersistTaps="handled">
         {step === 1 && (
           <>
             <Heading title="Let's size your daily calories" sub="We use these once to set a starting target, then adjust it from your weekly weigh-ins." />
