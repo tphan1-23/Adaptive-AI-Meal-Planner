@@ -1,7 +1,6 @@
-import * as Linking from "expo-linking";
 import { router } from "expo-router";
 import { useState } from "react";
-import { Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from "react-native";
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button, ErrorText, Input, Label, Muted, Segmented } from "@/components/ui";
 import { api } from "@/lib/api";
@@ -65,9 +64,7 @@ export default function Login() {
     setError(null);
     setInfo(null);
     if (!isEmail(email)) return setError("Type your email above first.");
-    // The email link opens this app's own set-new-password screen. That address (it differs between Expo Go
-    // and a built app) must be an allowed redirect URL in Supabase.
-    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: Linking.createURL("reset-password") });
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim());
     if (error) setError(error.message);
     else setInfo(`If ${email.trim()} has an account, a reset link is on its way.`);
   }
@@ -75,7 +72,9 @@ export default function Login() {
   return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: c.white }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
       <ScrollView contentContainerStyle={{ flexGrow: 1, padding: 20, paddingTop: insets.top + 40, paddingBottom: insets.bottom + 20 }} keyboardShouldPersistTaps="handled">
-        <Image source={require("../../assets/icon.png")} accessibilityLabel="Forkcast" style={{ width: 64, height: 64, borderRadius: 18, marginBottom: 20 }} />
+        <View style={{ width: 56, height: 56, borderRadius: 16, backgroundColor: c.brandSoft, alignItems: "center", justifyContent: "center", marginBottom: 20 }}>
+          <Text style={{ fontSize: 28 }}>🍽</Text>
+        </View>
         <Text accessibilityRole="header" style={{ fontSize: 30, fontWeight: "600", letterSpacing: -0.8, marginBottom: 8 }}>
           {mode === "signin" ? "Welcome back" : "Create your account"}
         </Text>
