@@ -15,6 +15,11 @@ describe("allergy names", () => {
       ["dairy", "tree-nut", "egg", "shellfish", "peanut"],
     );
   });
+  it("treats \"peanuts\" typed by a user as the peanut allergy and filters on it", () => {
+    expect(normalizeAllergies(["Peanuts"])).toEqual(["peanut"]);
+    const out = filterRecipes([r("a", 500, { allergens: ["peanut"] }), r("b", 500)], { allergies: ["peanuts"] });
+    expect(out.map((x) => x.id)).toEqual(["b"]);
+  });
   it("keeps unknown allergies as typed", () => {
     expect(normalizeAllergies(["Kiwi"])).toEqual(["kiwi"]);
   });

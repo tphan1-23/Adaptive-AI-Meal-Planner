@@ -8,7 +8,7 @@ This page records what was checked, what was fixed, and what is still open, so t
 | Area | Result |
 | --- | --- |
 | Secrets in git | None in any commit on any branch (searched for Supabase keys, Gemini keys, JWTs and database URLs). `.env` was never committed and is ignored. |
-| Login check on every route | All 15 route files (28 handlers) go through `withUser`. Logged out always gives `401`. |
+| Login check on every route | All 20 route files (30 handlers) go through `withUser` (re-counted 2026-11-30; it was 15 files and 28 handlers at the time of the first review). Logged out always gives `401`. |
 | Each user sees only their own data | Every database query on user data is tied to the logged-in user's id (checked query by query). A second real user got `404` on the first user's entries, plan, meal logs, shopping list and private AI recipes. The app connects with a database role that bypasses row-level security, so this scoping in code is the only protection, and it holds. |
 | Database exposed through Supabase's own API | All 12 tables in `public` have row-level security on, there are no open policies, and the public roles (`anon`, `authenticated`) have no grants. The public key alone cannot read anything. |
 | Keys in the browser | Only `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` are public. The Gemini key is not used anywhere in `src`. The service-role key is used in exactly one server-only file, `src/server/auth/admin.ts`, for deleting an account; it is never sent to a client and never goes in `mobile/.env` or a `NEXT_PUBLIC_` variable. |
