@@ -1,6 +1,8 @@
 // Small wrapper around fetch for our own /api routes.
 // Throws ApiError with the server's { error } message, so pages can show it.
 
+import { isoDay } from "./dates";
+
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
     super(message);
@@ -11,7 +13,8 @@ export async function api<T>(path: string, init: RequestInit & { json?: unknown 
   const { json, headers, ...rest } = init;
   const res = await fetch(path, {
     ...rest,
-    headers: { ...(json !== undefined ? { "Content-Type": "application/json" } : {}), ...headers },
+    // The user's own date, so the server's "today" is theirs and not UTC.
+    headers: { "X-Local-Date": isoDay(new Date()), ...(json !== undefined ? { "Content-Type": "application/json" } : {}), ...headers },
     body: json !== undefined ? JSON.stringify(json) : rest.body,
     cache: "no-store",
   });

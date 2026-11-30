@@ -4,6 +4,9 @@ All endpoints are Next.js route handlers under `src/app/api/`. The browser only 
 never to Gemini or the database directly.
 
 ## Conventions
+- **Send the user's date** on every request as `X-Local-Date: YYYY-MM-DD` (the date on their device). The server runs on UTC, so without it
+  "today" is wrong for part of every day (in the Americas it turns to tomorrow in the evening, and on Sunday evening to next week). It is used
+  only when it is within one day of the UTC date; otherwise, or when missing, the UTC date is used. The web and phone apps send it automatically.
 
 - **Auth:** every endpoint requires a logged-in Supabase session. Two ways to send it: the session **cookie** (web), or
   an `Authorization: Bearer <access token>` header (the Expo phone app, which has no cookies). The token is the

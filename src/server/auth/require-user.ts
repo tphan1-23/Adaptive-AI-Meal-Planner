@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import { NextResponse } from "next/server";
 import { extractBearerToken } from "./bearer";
 import { createSupabaseServer } from "./supabase-server";
+import { withClientDay } from "../planning/week";
 
 /** Throw from a service to answer with this status and message. `withUser` turns it into JSON. */
 export class HttpError extends Error {
@@ -55,7 +56,9 @@ export function withUser<A extends unknown[]>(
 ) {
   return async (...args: A): Promise<Response> => {
     try {
-      return await handler(await requireUser(), ...args);
+      const userId = await requireUser();
+      // "Today" inside the handler is the user's local date, sent by the apps.
+      return await withClientDay(headers().get("x-local-date"), () => handler(userId, ...args));
     } catch (e) {
       if (e instanceof UnauthorizedError) {
         return NextResponse.json({ error: "Unauthorized" }, { status: 401 });

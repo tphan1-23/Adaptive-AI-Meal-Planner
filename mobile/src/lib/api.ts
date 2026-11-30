@@ -1,3 +1,4 @@
+import { isoDay } from "./dates";
 import { supabase } from "./supabase";
 
 // Where the Next.js API runs: your computer's LAN address in dev (see .env.example), the deployed URL later.
@@ -24,6 +25,8 @@ export async function api<T>(path: string, init: { method?: string; json?: unkno
     res = await fetch(`${API_URL}${path}`, {
       method: init.method ?? (init.json !== undefined ? "POST" : "GET"),
       headers: {
+        // The user's own date, so the server's "today" is theirs and not UTC.
+        "X-Local-Date": isoDay(new Date()),
         ...(init.json !== undefined ? { "Content-Type": "application/json" } : {}),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
