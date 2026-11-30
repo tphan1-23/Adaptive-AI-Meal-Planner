@@ -5,6 +5,13 @@ import { aisleOf, canonicalNames, isStaple } from "@/server/shopping-list/tidy";
 const one = (s: string) => canonicalNames(s)[0];
 
 describe("canonicalNames: the same product written different ways becomes one name", () => {
+  it("keeps foods whose name contains a portion word", () => {
+    expect(one("half and half")).toBe("half-and-half");
+    expect(one("fat-free half-and-half")).toBe("half-and-half");
+    expect(one("bay leaves")).toBe("bay leaf");
+    expect(one("dried bay leaf")).toBe("bay leaf");
+  });
+
   it("drops portion words (clove, leaf, half, sprig...)", () => {
     expect(canonicalNames("garlic cloves")).toEqual(["garlic"]);
     expect(canonicalNames("garlic clove")).toEqual(["garlic"]);

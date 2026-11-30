@@ -24,6 +24,7 @@ never to Gemini or the database directly.
 | 404 | Not found, or it belongs to another user |
 | 409 | Onboarding not finished (no profile or calorie target yet) |
 | 422 | Nothing matches the filters, or an AI result failed validation. Safe to retry |
+| 503 | The AI is unavailable and the feature cannot work without it (see "When the AI is unavailable") |
 | 429 | AI rate limit (6 calls per minute per user) or daily AI-recipe limit (10) |
 
 ## Allowed values (use these exact strings in forms)
@@ -142,6 +143,20 @@ built in code and falls back to the top-ranked recipe if it is unavailable.
 day's other meals, and anything the user logged for them, stay as they are. `mealType` defaults to `dinner`. The recipe must pass the same
 allergy, diet and real-ingredient checks as a swap (`422` otherwise). `date` must be within the last 14 days or the next 60 (`400`).
 Returns `201 { "entry": { … } }`. Use `POST /api/swap` instead to replace a meal.
+
+## When the AI is unavailable
+"Unavailable" means no key, quota or rate limit, overload, network trouble, or no answer in time. Nothing returns a bare server error.
+
+| Feature | What happens | Longest wait |
+| --- | --- | --- |
+| Plan a week, swap options, shopping list, nutrition, targets | Never use the AI | |
+| `/api/swap`, `/api/recommendation` | The best-ranked safe recipe is used, `fromAi: false` | 10 s |
+| `/api/substitute` | Same swaps (chosen by code), template sentence | 6 s |
+| `/api/convert` | `200`, `available: false`, original steps, and a `note` with general tips for the chosen appliances. Also the answer when the user is over the AI limit | 25 s |
+| `/api/modify` | `503` `{ error, aiUnavailable: true }`; the recipe is unchanged and the message names what still works (ingredient swap, recipe swap). Over the limit: `429` | 35 s |
+| `/api/generate` | `503` (down), `429` (limit) or `422` (no valid result), each with `suggestions`: up to 3 existing safe recipes `{ recipeId, name, calories, tags, imageUrl }`, matched to the wish when possible (`matchedWish`). Add one with `POST /api/plan/entries` | 40 s |
+
+Show the `error` text, and when `suggestions` is present offer them as "add one of these instead".
 
 ## Recipe detail
 

@@ -110,6 +110,8 @@ All routes need a logged-in user (401 otherwise) and only ever touch that user's
 | `GET /api/recipes` | `q?`, `mealType?`, `minCalories?`, `maxCalories?`, `sort?`, `saved?`, `offset?`, `limit?` | `{ recipes, total, hasMore, nextOffset }`: every recipe that is safe for the user, one page at a time |
 | `GET /api/recipes/:id` | | `{ recipe }` with ingredients, steps and macros |
 
+When the AI is unavailable, every AI feature falls back to code or hands off with an explanation (see "When the AI is unavailable" in `docs/api.md`).
+
 `quality` is `close` or `rough`: show rough swaps as a weaker suggestion. `grams` keeps the calories the same. `amountAssumed` is true when the recipe has no gram amount, so 100 g was assumed. `note` is a ready-to-show sentence.
 
 A plan looks like `{ id, weekStart, calorieTarget, entries: [{ id, date, mealType, position, recipe: { id, name, calories, proteinG, carbsG, fatG, tags, equipment }, converted, modified }] }`. Show `modifiedRecipe` instead of the recipe's ingredients and steps when it is not null, and `convertedSteps` instead of the steps when not empty. A `reason` is a short sentence explaining an AI pick. Tell the user when `fromAi` is false only if it matters; the pick is still valid.

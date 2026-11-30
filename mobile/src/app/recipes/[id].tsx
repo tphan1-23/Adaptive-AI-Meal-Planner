@@ -111,7 +111,7 @@ export default function RecipeScreen() {
       await load();
     } catch (e) {
       const status = e instanceof ApiError ? e.status : 0;
-      setChangeNote(status === 422 ? "That change couldn't be made safely for you. Try different wording." : status === 429 ? "Please wait a minute and try again." : (e as Error).message);
+      setChangeNote(status === 422 ? "That change couldn't be made safely for you. Try different wording." : (e as Error).message);
     } finally {
       setChanging(false);
     }

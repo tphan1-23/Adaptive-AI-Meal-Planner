@@ -4,7 +4,12 @@
 import { isoDay } from "./dates";
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string) {
+  constructor(
+    public status: number,
+    message: string,
+    /** The whole error answer, for extras such as suggested alternatives. */
+    public data?: Record<string, unknown> | null,
+  ) {
     super(message);
   }
 }
@@ -25,7 +30,7 @@ export async function api<T>(path: string, init: RequestInit & { json?: unknown 
       const here = window.location.pathname + window.location.search;
       window.location.assign(`/login?next=${encodeURIComponent(here)}`);
     }
-    throw new ApiError(res.status, data?.error ?? `Request failed (${res.status})`);
+    throw new ApiError(res.status, data?.error ?? `Request failed (${res.status})`, data);
   }
   return data as T;
 }

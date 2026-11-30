@@ -5,7 +5,7 @@ import BowlArt from "@/components/BowlArt";
 import { FoodSheet, LogMealSheet } from "@/components/MealSheets";
 import { Button, ErrorText, H1, H2, Muted, Page, Sheet, Spinner } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
-import type { Entry, MealLog, Plan, Profile, WeighIn } from "@/lib/api-types";
+import type { Entry, MealLog, Plan, Profile, WeighIn, Suggestion } from "@/lib/api-types";
 import { addDays, dayKey, isoDay, parseDay } from "@/lib/dates";
 import { useSession } from "@/lib/session";
 import { c } from "@/lib/theme";
@@ -373,16 +373,32 @@ function GenerateSheet({ date, onClose, onCreated }: { date: string; onClose: ()
   const [wish, setWish] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [instead, setInstead] = useState<Suggestion[]>([]); // existing recipes offered when the AI can't create one
+  const [adding, setAdding] = useState<string | null>(null);
+
+  async function add(recipeId: string) {
+    setAdding(recipeId);
+    setError(null);
+    try {
+      await api("/api/plan/entries", { method: "POST", json: { date, mealType: "dinner", recipeId } });
+      onCreated();
+    } catch (e) {
+      setError((e as Error).message);
+      setAdding(null);
+    }
+  }
 
   async function create() {
     setBusy(true);
     setError(null);
+    setInstead([]);
     try {
       await api("/api/generate", { method: "POST", json: { date, mealType: "dinner", ...(wish.trim() ? { wish: wish.trim() } : {}) } });
       onCreated();
     } catch (e) {
-      const status = e instanceof ApiError ? e.status : 0;
-      setError(status === 429 ? "You've reached today's limit for new recipes, or the AI is busy. Try again later." : status === 422 ? "We couldn't make a safe recipe this time. Please try again." : (e as Error).message);
+      // The server's message says what happened; it also sends recipes that can be added without the AI.
+      setError((e as Error).message);
+      setInstead(e instanceof ApiError ? ((e.data?.suggestions as Suggestion[] | undefined) ?? []) : []);
       setBusy(false);
     }
   }
@@ -394,6 +410,21 @@ function GenerateSheet({ date, onClose, onCreated }: { date: string; onClose: ()
       <Button title="Create recipe" onPress={create} loading={busy} />
       {busy && <Muted style={{ textAlign: "center", marginTop: 12, fontSize: 13 }}>This can take up to 30 seconds.</Muted>}
       <ErrorText>{error}</ErrorText>
+      {instead.length > 0 && (
+        <View style={{ marginTop: 16 }}>
+          <Text style={{ fontSize: 14, fontWeight: "600", marginBottom: 4 }}>Add one of these instead</Text>
+          <Muted style={{ fontSize: 13, marginBottom: 4 }}>From your recipes. They fit your diet and allergies.</Muted>
+          {instead.map((s) => (
+            <Pressable key={s.recipeId} accessibilityRole="button" accessibilityLabel={`Add ${s.name}`} disabled={adding !== null} onPress={() => add(s.recipeId)} style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, borderTopWidth: 1, borderTopColor: c.line, opacity: adding && adding !== s.recipeId ? 0.4 : 1 }}>
+              <View style={{ flex: 1 }}>
+                <Text numberOfLines={2} style={{ fontSize: 15 }}>{s.name}</Text>
+                <Text style={{ fontSize: 12, color: c.muted }}>{Math.round(s.calories)} kcal</Text>
+              </View>
+              {adding === s.recipeId ? <Spinner /> : <Text style={{ color: c.brand, fontWeight: "600", fontSize: 14 }}>Add</Text>}
+            </Pressable>
+          ))}
+        </View>
+      )}
     </Sheet>
   );
 }

@@ -8,6 +8,8 @@ export class ApiError extends Error {
   constructor(
     public status: number,
     message: string,
+    /** The whole error answer, for extras such as suggested alternatives. */
+    public data?: Record<string, unknown> | null,
   ) {
     super(message);
   }
@@ -42,7 +44,7 @@ export async function api<T>(path: string, init: { method?: string; json?: unkno
   const body = await res.json().catch(() => null);
   if (!res.ok) {
     if (res.status === 401) await supabase.auth.signOut(); // session expired: the root layout sends us to login
-    throw new ApiError(res.status, body?.error ?? `Request failed (${res.status})`);
+    throw new ApiError(res.status, body?.error ?? `Request failed (${res.status})`, body);
   }
   return body as T;
 }

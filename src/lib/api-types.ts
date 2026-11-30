@@ -102,3 +102,6 @@ export type RecipeCard = {
   isFavorite: boolean;
 };
 export type RecipePage = { recipes: RecipeCard[]; total: number; hasMore: boolean; nextOffset: number };
+
+/** An existing recipe offered when the AI cannot create a new one. */
+export type Suggestion = { recipeId: string; name: string; calories: number; tags: string[]; imageUrl: string | null };

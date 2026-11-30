@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, ApiError } from "@/lib/api";
-import type { Entry, MealLog, Plan, Profile, WeighIn } from "@/lib/api-types";
+import type { Entry, MealLog, Plan, Profile, WeighIn, Suggestion } from "@/lib/api-types";
 import { addDays, dayKey, isoDay, parseDay } from "@/lib/dates";
 import { createSupabaseBrowser } from "@/lib/supabase-browser";
 import { cap } from "@/lib/vocab";
@@ -365,16 +365,32 @@ function GenerateSheet({ date, onClose, onCreated }: { date: string; onClose: ()
   const [wish, setWish] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [instead, setInstead] = useState<Suggestion[]>([]); // existing recipes offered when the AI can't create one
+  const [adding, setAdding] = useState<string | null>(null);
+
+  async function add(recipeId: string) {
+    setAdding(recipeId);
+    setError(null);
+    try {
+      await api("/api/plan/entries", { method: "POST", json: { date, mealType: "dinner", recipeId } });
+      onCreated();
+    } catch (e) {
+      setError((e as Error).message);
+      setAdding(null);
+    }
+  }
 
   async function create() {
     setBusy(true);
     setError(null);
+    setInstead([]);
     try {
       await api("/api/generate", { method: "POST", json: { date, mealType: "dinner", ...(wish.trim() ? { wish: wish.trim() } : {}) } });
       onCreated();
     } catch (e) {
-      const status = e instanceof ApiError ? e.status : 0;
-      setError(status === 429 ? "You've reached today's limit for new recipes, or the AI is busy. Try again later." : status === 422 ? "We couldn't make a safe recipe this time. Please try again." : (e as Error).message);
+      // The server's message says what happened; it also sends recipes that can be added without the AI.
+      setError((e as Error).message);
+      setInstead(e instanceof ApiError ? ((e.data?.suggestions as Suggestion[] | undefined) ?? []) : []);
       setBusy(false);
     }
   }
@@ -387,6 +403,21 @@ function GenerateSheet({ date, onClose, onCreated }: { date: string; onClose: ()
       <Button loading={busy} onClick={create}>Create recipe</Button>
       {busy && <p className="mt-3 text-center text-[13px] text-ink-muted">This can take up to 30 seconds.</p>}
       <ErrorText>{error}</ErrorText>
+      {instead.length > 0 && (
+        <div className="mt-4">
+          <p className="mb-1 text-[14px] font-semibold">Add one of these instead</p>
+          <p className="mb-1 text-[13px] text-ink-muted">From your recipes. They fit your diet and allergies.</p>
+          {instead.map((s) => (
+            <button key={s.recipeId} type="button" aria-label={`Add ${s.name}`} disabled={adding !== null} onClick={() => add(s.recipeId)} className="flex w-full items-center gap-3 border-t border-line py-3 text-left disabled:opacity-60">
+              <span className="min-w-0 flex-1">
+                <span className="block text-[15px]">{s.name}</span>
+                <span className="block text-[12px] text-ink-muted">{Math.round(s.calories)} kcal</span>
+              </span>
+              <span className="flex-none text-[14px] font-semibold text-brand">{adding === s.recipeId ? "…" : "Add"}</span>
+            </button>
+          ))}
+        </div>
+      )}
     </Sheet>
   );
 }

@@ -240,6 +240,28 @@ async function shortlistFor(
 }
 
 /**
+ * Existing recipes to offer when the AI cannot create one: the same safe, ranked pool the planner uses, matched to the
+ * user's wish when something fits it. Plain code, no AI.
+ */
+export async function suggestWithoutAi(userId: string, mealType: MealType, wishText?: string) {
+  const ctx = await getPlanningContext(userId);
+  const parsed = wishText ? parseWish(wishText) : null;
+  const wish = parsed && (parsed.want.length > 0 || parsed.avoid.length > 0) ? parsed : null;
+  let found = await shortlistFor(userId, ctx, mealType, [], wish);
+  const matchedWish = wish ? found.shortlist.length > 0 : null;
+  // Nothing matched: still leave out what they asked to avoid.
+  if (wish && !matchedWish) found = await shortlistFor(userId, ctx, mealType, [], wish.avoid.length ? { ...wish, want: [] } : null);
+  const suggestions = found.shortlist.slice(0, 3).map((r) => ({
+    recipeId: r.id,
+    name: r.name,
+    calories: r.calories,
+    tags: r.tags,
+    imageUrl: photoFor(r.name)?.url ?? null,
+  }));
+  return { suggestions, matchedWish };
+}
+
+/**
  * Second safety net on the best-ranked recipes, using their real ingredient lists. The recipe tags
  * can be wrong (a tortellini recipe with no allergens listed, a "vegetarian" recipe with bacon), so
  * a recipe is dropped when any ingredient name triggers one of the user's allergens, breaks their

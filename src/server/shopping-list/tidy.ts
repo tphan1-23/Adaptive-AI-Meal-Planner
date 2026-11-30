@@ -85,6 +85,10 @@ export function canonicalNames(raw: string): string[] {
     return ["salt", "black pepper"];
   }
 
+  // Foods whose name contains a word that is otherwise just a portion ("half", "leaf").
+  if (/\bhalf[\s-]+(and|n)[\s-]+half\b/.test(text)) return ["half-and-half"];
+  if (/\bbay[\s-]+(leaf|leaves)\b/.test(text)) return ["bay leaf"];
+
   let words = rawWords.filter((w) => !DESCRIPTORS.has(w)).map(singular);
 
   // "lemon juice and zest of" -> lemon (you buy the fruit)

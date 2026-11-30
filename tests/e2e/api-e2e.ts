@@ -163,12 +163,18 @@ async function main() {
     const shopItems: { name: string; aisle: string; staple: boolean; usedIn: unknown[]; mealCount: number }[] = shop2?.items ?? [];
     const aisles = ["produce", "meat", "seafood", "dairy", "bakery", "frozen", "pantry", "spices", "other"];
     check("every item has an aisle, a pantry flag and the meals that use it", shopItems.length > 0 && shopItems.every((i) => aisles.includes(i.aisle) && typeof i.staple === "boolean" && i.usedIn.length === i.mealCount && i.mealCount >= 1));
-    check("no leftover portion words or combined salt and pepper lines", shopItems.every((i) => !/\b(clove|leaves|leaf|halves|half|sprig)\b/.test(i.name) && !/\bsalt and\b/.test(i.name)), shopItems.filter((i) => /\b(clove|leaves|halves|sprig)\b/.test(i.name)).map((i) => i.name).join(","));
+    const wholeNames = new Set(["half-and-half", "bay leaf"]); // foods whose name really contains such a word
+    check("no leftover portion words or combined salt and pepper lines", shopItems.every((i) => wholeNames.has(i.name) || (!/\b(clove|leaves|leaf|halves|half|sprig)\b/.test(i.name) && !/\bsalt and\b/.test(i.name))),shopItems.filter((i) => /\b(clove|leaves|halves|sprig)\b/.test(i.name)).map((i) => i.name).join(","));
     check("names are unique", new Set(shopItems.map((i) => i.name)).size === shopItems.length || shopItems.length === 0);
     const longest = shopItems.length;
     check("list is not bloated (7 dinners, well under 100 items)", longest > 0 && longest < 90, `${longest} items`);
 
     console.log("\n9c. The planner learns from eating and rating");
+    // A meal can only be logged up to tomorrow, so move the meal used here to today: early in the week it would
+    // otherwise be in the future and the checks would depend on which day the test runs.
+    const todayUtc = new Date().toISOString().slice(0, 10);
+    await prisma.planEntry.update({ where: { id: entries[4].id }, data: { date: new Date(`${todayUtc}T00:00:00Z`), position: 20 } });
+    entries[4].date = todayUtc;
     const eatenBefore = await prisma.userRecipeSignal.count({ where: { userId: userId!, type: "eaten" } });
     const e4 = await call("/api/meal-logs", { json: { entryId: entries[4].id, status: "eaten_as_planned" } });
     check("logging a meal as eaten works", e4.status === 201);

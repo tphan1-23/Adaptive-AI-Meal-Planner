@@ -10,6 +10,8 @@ export class HttpError extends Error {
   constructor(
     public status: number,
     message: string,
+    /** Extra fields for the JSON answer, such as alternatives to offer instead. */
+    public details?: Record<string, unknown>,
   ) {
     super(message);
   }
@@ -64,7 +66,7 @@ export function withUser<A extends unknown[]>(
         return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
       }
       if (e instanceof HttpError) {
-        return NextResponse.json({ error: e.message }, { status: e.status });
+        return NextResponse.json({ error: e.message, ...e.details }, { status: e.status });
       }
       throw e;
     }

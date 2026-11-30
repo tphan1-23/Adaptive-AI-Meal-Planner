@@ -1,4 +1,5 @@
 import { GoogleGenerativeAI } from "@google/generative-ai";
+import { AiUnavailableError } from "./errors";
 
 // Aliases track the current Flash models. The lite model is tried when the main one is busy.
 const DEFAULT_MODELS = ["gemini-flash-latest", "gemini-flash-lite-latest"];
@@ -38,7 +39,7 @@ function cooldownFor(e: unknown): number {
  */
 export async function callGemini(prompt: string): Promise<string> {
   const key = process.env.GEMINI_API_KEY;
-  if (!key) throw new Error("GEMINI_API_KEY is not set");
+  if (!key) throw new AiUnavailableError("GEMINI_API_KEY is not set");
 
   const client = new GoogleGenerativeAI(key);
   const all = process.env.GEMINI_MODEL ? [process.env.GEMINI_MODEL] : DEFAULT_MODELS;
@@ -57,7 +58,7 @@ export async function callGemini(prompt: string): Promise<string> {
       if (rest > 0) coolingUntil.set(name, Date.now() + rest);
     }
   }
-  throw lastError;
+  throw new AiUnavailableError(String((lastError as { message?: string })?.message ?? lastError));
 }
 
 /** Test helper. */

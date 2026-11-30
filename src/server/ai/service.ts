@@ -7,22 +7,18 @@ import { prisma } from "../db/prisma";
 import { detectAllergens } from "../planning/allergens";
 import { MEAL_SHARE } from "../planning/generate-plan";
 import { MEAL_TAGS } from "../planning/meal-types";
-import { formatEntry, getPlanningContext, getTasteScores, loadCandidates } from "../planning/service";
+import { formatEntry, getPlanningContext, getTasteScores, loadCandidates, suggestWithoutAi } from "../planning/service";
 import { rankRecipes } from "../planning/rank";
 import { describeSubstitute, findSubstitutes } from "../planning/substitution";
 import { mondayOf, toDate } from "../planning/week";
 import { convertSteps, generateRecipe, modifyRecipe, phraseSubstitution } from "./adapter";
+import { AiUnavailableError } from "./errors";
+import { conversionFallbackNote } from "./fallback";
 import { getIngredientIndex, getNutritionLookup } from "./lookup";
 import { takeAiBudget } from "./rate-limit";
 
 /** Cap on AI-generated recipes stored per user per day. */
 const GENERATED_PER_DAY = 10;
-
-function limitAi(userId: string) {
-  if (!takeAiBudget(userId)) {
-    throw new HttpError(429, "Too many AI requests. Please wait a minute.");
-  }
-}
 
 const ingredientLine = z.object({
   name: z.string().min(1),
@@ -73,12 +69,16 @@ export async function convertEntry(userId: string, entryId: string, chosenEquipm
     return { available: true, steps: entry.convertedSteps, note: "", cached: true, equipment };
   }
 
-  limitAi(userId);
   const modified = entry.modifiedRecipe as { steps?: string[]; ingredients?: unknown } | null;
   const lite = toLite(entry.recipe);
   if (modified?.steps?.length) {
     lite.steps = modified.steps;
     lite.ingredients = parseIngredients(modified.ingredients);
+  }
+
+  // Over the AI limit is treated like the AI being down: original steps plus general tips, not an error.
+  if (!takeAiBudget(userId)) {
+    return { available: false, steps: lite.steps ?? [], note: conversionFallbackNote(equipment), cached: false, equipment };
   }
 
   const out = await convertSteps(lite, equipment);
@@ -93,14 +93,23 @@ export async function convertEntry(userId: string, entryId: string, chosenEquipm
 
 // ---------- recipe modification ----------
 
+/** What still works without the AI, offered whenever a change in words cannot be made. */
+const WITHOUT_AI_CHANGE = "You can still swap a single ingredient (tap Swap next to it) or swap the whole recipe.";
+
 /** Apply a free-text change ("make it vegetarian") to a plan entry's recipe, for this user only. */
 export async function modifyEntry(userId: string, entryId: string, request: string) {
   const entry = await loadEntry(userId, entryId);
   const ctx = await getPlanningContext(userId);
 
-  limitAi(userId);
+  if (!takeAiBudget(userId)) throw new HttpError(429, `Too many AI requests. Please wait a minute. ${WITHOUT_AI_CHANGE}`);
   const lookup = await getNutritionLookup();
-  const result = await modifyRecipe(toLite(entry.recipe), request, ctx, lookup);
+  let result;
+  try {
+    result = await modifyRecipe(toLite(entry.recipe), request, ctx, lookup);
+  } catch (e) {
+    if (!(e instanceof AiUnavailableError)) throw e;
+    throw new HttpError(503, `The AI is unavailable right now, so this recipe wasn't changed. ${WITHOUT_AI_CHANGE}`, { aiUnavailable: true });
+  }
   if (!result) throw new HttpError(422, "That change could not be made safely. Try different wording.");
 
   const updated = await prisma.planEntry.update({
@@ -136,8 +145,11 @@ export async function generateForUser(
 
   const since = new Date(Date.now() - 86_400_000);
   const today = await prisma.recipe.count({ where: { ownerId: userId, source: "ai", createdAt: { gte: since } } });
-  if (today >= GENERATED_PER_DAY) throw new HttpError(429, "Daily limit for AI recipes reached");
-  limitAi(userId);
+  // Creating a recipe needs the AI. When it cannot be done, offer existing recipes that fit instead.
+  const instead = async (status: number, message: string) =>
+    new HttpError(status, message, await suggestWithoutAi(userId, input.mealType, input.wish).catch(() => ({ suggestions: [], matchedWish: null })));
+  if (today >= GENERATED_PER_DAY) throw await instead(429, "You've reached today's limit for new recipes.");
+  if (!takeAiBudget(userId)) throw await instead(429, "Too many AI requests. Please wait a minute.");
 
   const [lookup, taste] = await Promise.all([getNutritionLookup(), getTasteScores(userId, ctx.cuisines)]);
   const targetCalories = ctx.calorieTarget * MEAL_SHARE[input.mealType];
@@ -145,11 +157,14 @@ export async function generateForUser(
   const inspiration = rankRecipes(pool, { targetCalories, affinity: taste }).slice(0, 3);
   const likedTags = topTags(taste).liked;
 
-  const generated = await generateRecipe(
-    { inspiration, likedTags, profile: ctx, targetCalories, wish: input.wish },
-    lookup,
-  );
-  if (!generated) throw new HttpError(422, "Could not create a safe recipe this time. Please try again.");
+  let generated;
+  try {
+    generated = await generateRecipe({ inspiration, likedTags, profile: ctx, targetCalories, wish: input.wish }, lookup);
+  } catch (e) {
+    if (!(e instanceof AiUnavailableError)) throw e;
+    throw await instead(503, "The AI is unavailable right now, so a new recipe couldn't be created.");
+  }
+  if (!generated) throw await instead(422, "Could not create a safe recipe this time. Please try again.");
 
   const recipe = await prisma.recipe.create({
     data: {
