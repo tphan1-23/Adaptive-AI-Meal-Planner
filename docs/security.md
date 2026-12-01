@@ -22,7 +22,7 @@ This page records what was checked, what was fixed, and what is still open, so t
 ## Usernames and passwords (added 2026-11-30)
 - `POST /api/auth/login` looks up the email on the server and never returns it. A wrong name and a wrong password give
   the same answer, and tries are limited per name and per address (kept in memory, see item C).
-- Sign-up tells the visitor when a username is taken, so names can be discovered. They are not secrets.
+- Sign-up tells the visitor when a username is taken or an email already has an account, so both can be discovered. This is a deliberate trade for clear error messages. (Supabase alone hides it and sends no email, which left people waiting.)
 - The password rules are checked in the app and in `/api/auth/signup`. Supabase can still be called directly, so also
   set the same minimum under Authentication, Sign In / Providers, Password requirements.
 - `Username` has row-level security on and no grants to the public roles. Account deletion removes it.

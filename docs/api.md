@@ -164,7 +164,7 @@ passwords need at least 8 characters with a lowercase letter, an uppercase lette
 
 | Route | Login needed | Body | Returns |
 | --- | --- | --- | --- |
-| `POST /api/auth/signup` | no | `{ email, password, username }` | `{ signedIn }` (`false`: confirm the email first). 400 rules not met, 409 username taken, 429 too many tries |
+| `POST /api/auth/signup` | no | `{ email, password, username }` | `{ signedIn }` (`false`: confirm the email first). 400 rules not met, 409 username taken or email already has an account, 429 too many tries |
 | `POST /api/auth/login` | no | `{ username, password }` | `{ ok: true }` and the login cookies. 401 wrong name or password, 403 email not confirmed, 429 too many tries |
 | `GET /api/username` | yes | | `{ username }` or `null` |
 | `PUT /api/username` | yes | `{ username }` | `{ username }`. 400 not allowed, 409 taken |

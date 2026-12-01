@@ -305,6 +305,7 @@ async function main() {
     check("a wrong password and an unknown name look the same (401)", wrongPw.status === 401 && noUser.status === 401 && wrongPw.body?.error === noUser.body?.error);
     // These two are refused before any account is created or email sent.
     check("sign-up refuses a weak password", (await call("/api/auth/signup", { json: { email: "weak@example.test", username: "weak_one_x", password: "abc" }, auth: false })).status === 400);
+    check("sign-up refuses an email that already has an account (409)", (await call("/api/auth/signup", { json: { email, username: "fresh_name_x", password: "Tomato42soup" }, auth: false })).status === 409);
     check("sign-up refuses a taken username (409)", (await call("/api/auth/signup", { json: { email: "taken@example.test", username: uname, password: "Tomato42soup" }, auth: false })).status === 409);
 
     console.log("\n10. Deleting the account");
