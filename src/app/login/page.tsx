@@ -3,7 +3,7 @@
 import { Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { APP_NAME } from "@/lib/brand";
-import { createSupabaseBrowser } from "@/lib/supabase-browser";
+import { createRecoveryRequestClient, createSupabaseBrowser } from "@/lib/supabase-browser";
 import { safeNextPath } from "@/server/auth/routes";
 import { Button, ErrorText, Input, Label, Segmented } from "@/components/ui";
 
@@ -84,7 +84,7 @@ function LoginForm() {
     setInfo(null);
     if (!isEmail(email)) return setError("Type your email above first.");
     // The email links to the set-new-password page. This address must be an allowed redirect URL in Supabase.
-    const { error } = await createSupabaseBrowser().auth.resetPasswordForEmail(email.trim(), {
+    const { error } = await createRecoveryRequestClient().auth.resetPasswordForEmail(email.trim(), {
       redirectTo: `${window.location.origin}/reset-password`,
     });
     if (error) setError(error.message);

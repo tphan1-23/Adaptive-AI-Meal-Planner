@@ -189,7 +189,7 @@ email-confirmation settings are switched on.
   fit the user's allergies or diet, so say so.
 
 ### Forgot password
-- Web: `supabase.auth.resetPasswordForEmail(email, { redirectTo: "<web address>/reset-password" })`. The public `/reset-password` page lets the user pick a new password with `auth.updateUser`.
+- Web: `supabase.auth.resetPasswordForEmail(email, { redirectTo: "<web address>/reset-password" })`. The public `/reset-password` page lets the user pick a new password with `auth.updateUser`. The web request is sent with the implicit flow (`createRecoveryRequestClient`), so the emailed link works in any browser or mail app; the page reads the session from the part of the address after `#` and then removes it. Each link works once, and asking again cancels the older one.
 - Phone: `redirectTo` is `Linking.createURL("reset-password")`; the link opens the app on `reset-password.tsx`, which starts the recovery session from the link and calls `auth.updateUser`.
 - Every redirect address must be allowed in the Supabase dashboard (Authentication → URL Configuration).
 

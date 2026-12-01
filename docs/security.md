@@ -81,5 +81,7 @@ These live in the Supabase settings, so they cannot be checked from the code. So
 - Deployed from the command line (`vercel deploy --prod`), not connected to GitHub, so a push never deploys by itself.
   `.vercelignore` keeps local `.env` files out of the upload. Vercel also refuses a deploy unless the commit author's
   GitHub account is connected to the deploying Vercel account (Account Settings, Authentication).
+- Password-reset links carry a one-time recovery session in the address fragment (never sent to our server, removed
+  from the address bar once read). This replaced the same-browser-only link, which failed from mail apps.
 - In Supabase (Authentication, URL Configuration) the deployed address and its `/reset-password` page must be allowed redirect URLs.
 - The phone app uses the deployed address as `EXPO_PUBLIC_API_URL` in `mobile/.env`.

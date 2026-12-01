@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { readRecoveryHash } from "@/lib/recovery-link";
 import { createSupabaseBrowser } from "@/lib/supabase-browser";
 import { Button, ErrorText, Input, Label } from "@/components/ui";
 
@@ -17,7 +18,19 @@ export default function ResetPasswordPage() {
   const [done, setDone] = useState(false);
 
   useEffect(() => {
+    const link = readRecoveryHash(window.location.hash); // read before the client touches the address
     const supabase = createSupabaseBrowser();
+    if (link.kind === "error") {
+      setReady("no");
+      return;
+    }
+    if (link.kind === "session") {
+      supabase.auth.setSession({ access_token: link.accessToken, refresh_token: link.refreshToken }).then(({ error }) => {
+        setReady(error ? "no" : "yes");
+        window.history.replaceState(null, "", window.location.pathname); // keep the tokens out of the history
+      });
+      return;
+    }
     const { data } = supabase.auth.onAuthStateChange((event, session) => {
       if (event === "PASSWORD_RECOVERY" || (event === "SIGNED_IN" && session)) setReady("yes");
     });
