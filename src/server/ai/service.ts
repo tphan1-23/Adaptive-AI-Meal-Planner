@@ -9,12 +9,13 @@ import { MEAL_SHARE } from "../planning/generate-plan";
 import { MEAL_TAGS } from "../planning/meal-types";
 import { formatEntry, getPlanningContext, getTasteScores, loadCandidates, suggestWithoutAi } from "../planning/service";
 import { rankRecipes } from "../planning/rank";
-import { describeSubstitute, findSubstitutes } from "../planning/substitution";
+import { macroDistance } from "../planning/substitution";
+import { applySwap, familyOf, swapOptionsFor } from "../planning/swaps";
 import { mondayOf, toDate } from "../planning/week";
 import { convertSteps, generateRecipe, modifyRecipe, phraseSubstitution } from "./adapter";
 import { AiUnavailableError } from "./errors";
 import { conversionFallbackNote } from "./fallback";
-import { getIngredientIndex, getNutritionLookup } from "./lookup";
+import { getNutritionLookup } from "./lookup";
 import { takeAiBudget } from "./rate-limit";
 
 /** Cap on AI-generated recipes stored per user per day. */
@@ -215,51 +216,112 @@ export async function generateForUser(
 /** The AI sentence is a nicety: if it takes longer than this the template sentence is used. */
 const PHRASING_TIMEOUT_MS = 6_000;
 
-/** Only ingredients used in at least this many recipe lines are suggested, so nobody is told to cook with antelope. */
-const MIN_POPULARITY = 15;
+/** The ingredient lines and steps of this entry as the user currently sees them (their changes win). */
+function currentVersion(entry: Awaited<ReturnType<typeof loadEntry>>) {
+  const modified = entry.modifiedRecipe as (Record<string, unknown> & { ingredients?: unknown; steps?: unknown; request?: string }) | null;
+  const own = parseIngredients(modified?.ingredients);
+  return {
+    modified,
+    ingredients: own.length > 0 ? own : parseIngredients(entry.recipe.ingredients),
+    steps: Array.isArray(modified?.steps) && modified.steps.length > 0 ? (modified.steps as string[]) : entry.recipe.steps,
+  };
+}
+
+function lineFor(ingredients: RecipeIngredient[], ingredient: string): RecipeIngredient {
+  const wanted = ingredient.trim().toLowerCase();
+  const line = ingredients.find((l) => l.name.toLowerCase() === wanted);
+  if (!line) throw new HttpError(404, "That ingredient is not in this recipe");
+  return line;
+}
 
 /**
- * Suggest swaps for one ingredient of a plan entry's recipe. The match is nearest-neighbor
- * search on nutrition in the same category, excluding the user's allergens and respecting their
- * diet. The AI only words the best suggestion; the others use a template, and if the AI is
- * unavailable or the user is over their AI limit every suggestion uses the template.
+ * Suggest swaps for one ingredient of a plan entry's recipe. Only ingredients that cook the same way
+ * are offered (planning/swaps.ts), best first, never containing the user's allergens and always within
+ * their diet. Nutrition only sets the amount and the quality label. The AI words the best suggestion; the
+ * others use a template, and so does the best one if the AI is unavailable or over the user's limit.
  */
 export async function suggestSubstitutes(userId: string, entryId: string, ingredient: string) {
   const entry = await loadEntry(userId, entryId);
   const ctx = await getPlanningContext(userId);
-
-  const modified = entry.modifiedRecipe as { ingredients?: unknown } | null;
-  const lines = parseIngredients(modified?.ingredients).length > 0
-    ? parseIngredients(modified?.ingredients)
-    : parseIngredients(entry.recipe.ingredients);
-  const wanted = ingredient.trim().toLowerCase();
-  const line = lines.find((l) => l.name.toLowerCase() === wanted);
-  if (!line) throw new HttpError(404, "That ingredient is not in this recipe");
-
-  const index = await getIngredientIndex();
-  const target = index.find(line.name);
-  if (!target) throw new HttpError(422, "No nutrition data for that ingredient");
+  const line = lineFor(currentVersion(entry).ingredients, ingredient);
 
   // Recipe amounts are only usable as grams; otherwise assume 100 g and say so.
   const amountAssumed = !(line.unit.toLowerCase() === "g" && line.quantity > 0);
   const originalGrams = amountAssumed ? 100 : line.quantity;
+  const lookup = await getNutritionLookup();
+  const target = lookup(line.name);
 
-  const common = index.rows.filter((r) => (index.popularity.get(r.id) ?? 0) >= MIN_POPULARITY);
-  const found = findSubstitutes(target, common, { allergies: ctx.allergies, diet: ctx.diet, limit: 3 }, originalGrams);
+  const substitutes = swapOptionsFor(line.name, ctx)
+    .slice(0, 3)
+    .map((name) => {
+      const found = lookup(name);
+      const asRow = (n: string, p: NonNullable<typeof found>) => ({ id: n, name: n, category: null, ...p });
+      const distance = target && found ? Math.round(macroDistance(asRow(line.name, target), asRow(name, found)) * 1000) / 1000 : null;
+      const grams =
+        target && found && found.calories > 0 && target.calories > 0
+          ? Math.round(Math.min(400, Math.max(5, (target.calories * originalGrams) / found.calories)))
+          : Math.round(originalGrams);
+      return {
+        name,
+        distance,
+        grams,
+        per100g: found ?? null,
+        quality: (distance !== null && distance <= 1 ? "close" : "rough") as "close" | "rough",
+        note: amountAssumed
+          ? `Use ${name} instead of ${line.name}, in about the same amount.`
+          : `Use about ${grams} g of ${name} instead of ${Math.round(originalGrams)} g of ${line.name}.`,
+      };
+    });
 
-  const substitutes = found.map((s) => ({ ...s, note: describeSubstitute(target, s, originalGrams) }));
-  if (substitutes[0]?.quality === "close" && takeAiBudget(userId)) {
+  if (substitutes[0] && takeAiBudget(userId)) {
     const phrased = await Promise.race([
       phraseSubstitution({
         recipeName: entry.recipe.name,
-        original: target.name,
+        original: line.name,
         substitute: substitutes[0].name,
-        grams: substitutes[0].grams,
-        originalGrams,
+        ...(amountAssumed ? {} : { grams: substitutes[0].grams, originalGrams }),
       }),
       new Promise<null>((resolve) => setTimeout(() => resolve(null), PHRASING_TIMEOUT_MS)),
     ]);
     if (phrased) substitutes[0].note = phrased;
   }
-  return { ingredient: line.name, matchedAs: target.name, amountAssumed, originalGrams, substitutes };
+  return { ingredient: line.name, matchedAs: familyOf(line.name)?.phrase ?? line.name, amountAssumed, originalGrams, substitutes };
+}
+
+/**
+ * Put a swap into the user's copy of the recipe: the ingredient list and the method change, for this
+ * plan entry only. The replacement must be one of the safe suggestions, so allergy and diet rules
+ * cannot be bypassed. Several swaps add up; "undo my change" returns to the original recipe.
+ */
+export async function applySubstitute(userId: string, entryId: string, ingredient: string, replacement: string) {
+  const entry = await loadEntry(userId, entryId);
+  const ctx = await getPlanningContext(userId);
+  const current = currentVersion(entry);
+  const line = lineFor(current.ingredients, ingredient);
+
+  const allowed = swapOptionsFor(line.name, ctx).find((o) => o.toLowerCase() === replacement.trim().toLowerCase());
+  if (!allowed) throw new HttpError(422, "That swap is not available for you. Pick one of the suggestions.");
+
+  const lookup = await getNutritionLookup();
+  const from = lookup(line.name);
+  const to = lookup(allowed);
+  const grams = line.unit === "g" && from && to && to.calories > 0 ? Math.max(5, Math.round((from.calories * line.quantity) / to.calories)) : undefined;
+  const next = applySwap({ ingredients: current.ingredients, steps: current.steps }, line.name, allowed, grams);
+
+  const change = `${line.name} for ${allowed}`;
+  const modified = {
+    ...(current.modified ?? {}),
+    request: current.modified?.request ? `${current.modified.request}; ${change}` : `swap ${change}`,
+    name: (current.modified?.name as string | undefined) ?? entry.recipe.name,
+    ingredients: next.ingredients,
+    steps: next.steps,
+    calories: (current.modified?.calories as number | undefined) ?? entry.recipe.calories,
+    caloriesVerified: false,
+  };
+  await prisma.planEntry.update({
+    where: { id: entry.id },
+    // The recipe changed, so an earlier equipment conversion no longer matches it.
+    data: { modifiedRecipe: modified as unknown as Prisma.InputJsonValue, convertedSteps: [], convertedForEquipment: [] },
+  });
+  return { applied: { from: line.name, to: allowed }, modified };
 }

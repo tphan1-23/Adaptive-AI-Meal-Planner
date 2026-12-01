@@ -151,7 +151,7 @@ Returns `201 { "entry": { … } }`. Use `POST /api/swap` instead to replace a me
 | --- | --- | --- |
 | Plan a week, swap options, shopping list, nutrition, targets | Never use the AI | |
 | `/api/swap`, `/api/recommendation` | The best-ranked safe recipe is used, `fromAi: false` | 10 s |
-| `/api/substitute` | Same swaps (chosen by code), template sentence | 6 s |
+| `/api/substitute` | Same swaps (chosen by code), template sentence. Applying a swap never needs the AI | 6 s |
 | `/api/convert` | `200`, `available: false`, original steps, and a `note` with general tips for the chosen appliances. Also the answer when the user is over the AI limit | 25 s |
 | `/api/modify` | `503` `{ error, aiUnavailable: true }`; the recipe is unchanged and the message names what still works (ingredient swap, recipe swap). Over the limit: `429` | 35 s |
 | `/api/generate` | `503` (down), `429` (limit) or `422` (no valid result), each with `suggestions`: up to 3 existing safe recipes `{ recipeId, name, calories, tags, imageUrl }`, matched to the wish when possible (`matchedWish`). Add one with `POST /api/plan/entries` | 40 s |
@@ -259,21 +259,26 @@ never returns real meat. Matching is on recipe names and tags, so vague words li
 `404` unknown entry, `422` no other recipe fits.
 
 ### `POST /api/substitute`
-`{ "entryId": "…", "ingredient": "butter" }` suggests up to 3 swaps for one ingredient of that meal's recipe
+**Suggest.** `{ "entryId": "…", "ingredient": "onion" }` returns up to 3 swaps for one ingredient of that meal's recipe
 (`ingredient` must be one of the recipe's ingredient names, exactly as shown).
 ```json
-{ "ingredient": "lemon", "matchedAs": "lemon", "amountAssumed": true, "originalGrams": 100,
-  "substitutes": [ { "name": "lime", "category": "fruit", "quality": "close", "grams": 97, "distance": 0.04,
-                     "per100g": { "calories": 30, "proteinG": 0.7, "carbsG": 10.5, "fatG": 0.2 },
-                     "note": "You can easily swap the lemon for 97 grams of lime, which has about the same calories." } ] }
+{ "ingredient": "onion", "matchedAs": "onion", "amountAssumed": true, "originalGrams": 100,
+  "substitutes": [ { "name": "shallot", "quality": "close", "grams": 56, "distance": 0.98,
+                     "per100g": { "calories": 72, "proteinG": 2.5, "carbsG": 16.8, "fatG": 0.1 },
+                     "note": "Use shallot instead of onion, in about the same amount." } ] }
 ```
-The swaps are found by matching calories and macros in the same food category, never contain the user's allergens and
-respect their diet. `quality` is `close` or `rough`: show rough swaps as a weaker suggestion. `grams` keeps the
-calories the same. `note` is a ready-to-show sentence (worded by the AI for the best close swap when available).
-`amountAssumed` is `true` when the recipe gives no gram amount, so 100 g was used. `matchedAs` is the ingredient
-we matched the recipe's wording to; it can be a generic word, so consider showing it. `substitutes` can be empty
-(no close swap, for example butter). `404` if the ingredient is not in the recipe, `422` if we have no nutrition data
-for it.
+Swaps are foods that cook the same way (pasta for pasta, an onion for another onion-like vegetable), listed best
+first. They never contain the user's allergens and stay within their diet. `quality` is `close` or `rough` and
+`distance` compares calories and macros (`null`, with `per100g: null`, when we have no nutrition data). `note` is a
+ready-to-show sentence (worded by the AI for the first swap when available). `amountAssumed` is `true` when the
+recipe gives no gram amount. `matchedAs` is the wording that identified the ingredient. `substitutes` is empty when
+there is no sensible swap (for example salt or water). `404` if the ingredient is not in the recipe.
+
+**Apply.** Add `"use": "shallot"` to put a suggestion into the user's copy of the recipe. The ingredient list and
+the steps change for this meal only, the shopping list follows, and converted steps are cleared. Returns
+`{ "applied": { "from", "to" }, "modified": { … } }`; reload `GET /api/entries/:id` to show it. Several swaps add
+up, and `DELETE /api/modify { entryId }` undoes all changes. Calories keep the original number
+(`caloriesVerified: false`). `422` if `use` is not one of the swaps offered to this user.
 
 ### `POST /api/convert`
 `{ "entryId": "…", "equipment": ["air-fryer"] }` adapts the steps to the appliances the user wants to cook with.

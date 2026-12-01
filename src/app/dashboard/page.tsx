@@ -14,6 +14,8 @@ export default function ProgressPage() {
   const [data, setData] = useState<Data | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
   const [error, setError] = useState<string | null>(null);
+  const [weeksBack, setWeeksBack] = useState(0); // 0 = this week
+  const [weekBusy, setWeekBusy] = useState(false);
 
   const load = useCallback(async () => {
     setState("loading");
@@ -41,6 +43,22 @@ export default function ProgressPage() {
     load();
   }, [load]);
 
+  // Move through earlier weeks. Only the weekly numbers change, so the rest of the page stays put.
+  async function showWeek(back: number) {
+    const monday = addDays(mondayOf(new Date()), -7 * back);
+    setWeekBusy(true);
+    setError(null);
+    try {
+      const adh = await api<Adherence>(`/api/adherence?from=${isoDay(monday)}&to=${isoDay(addDays(monday, 6))}`);
+      setData((d) => (d ? { ...d, adh } : d));
+      setWeeksBack(back);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setWeekBusy(false);
+    }
+  }
+
   return (
     <>
       <main className="flex flex-1 flex-col gap-7 px-5 pb-6 pt-14">
@@ -55,14 +73,28 @@ export default function ProgressPage() {
             <Button variant="outline" className="mt-4" onClick={load}>Try again</Button>
           </div>
         )}
-        {state === "ready" && data && <Body d={data} />}
+        {state === "ready" && data && <Body d={data} weeksBack={weeksBack} weekBusy={weekBusy} onWeek={showWeek} />}
+        {state === "ready" && <ErrorText>{error}</ErrorText>}
       </main>
       <BottomNav />
     </>
   );
 }
 
-function Body({ d }: { d: Data }) {
+const MAX_WEEKS_BACK = 26;
+
+function WeekArrow({ label, disabled, onClick, path }: { label: string; disabled: boolean; onClick: () => void; path: string }) {
+  return (
+    <button type="button" aria-label={label} disabled={disabled} onClick={onClick} className="flex h-11 w-11 items-center justify-center rounded-full bg-surface disabled:opacity-30">
+      <svg aria-hidden width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d={path} /></svg>
+    </button>
+  );
+}
+
+function Body({ d, weeksBack, weekBusy, onWeek }: { d: Data; weeksBack: number; weekBusy: boolean; onWeek: (back: number) => void }) {
+  const monday = new Date(`${d.adh.from.slice(0, 10)}T12:00:00`);
+  const short = (x: Date) => x.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  const weekName = weeksBack === 0 ? "This week" : weeksBack === 1 ? "Last week" : `${weeksBack} weeks ago`;
   const weights = [...d.logs].reverse().slice(-8); // oldest to newest, last 8 weigh-ins
   const change = weights.length >= 2 ? weights[weights.length - 1].weightKg - weights[0].weightKg : null;
   const t = d.adh.totals;
@@ -82,6 +114,15 @@ function Body({ d }: { d: Data }) {
 
   return (
     <>
+      <nav aria-label="Week" className="-mb-2 flex items-center justify-between">
+        <WeekArrow label="Previous week" disabled={weekBusy || weeksBack >= MAX_WEEKS_BACK} onClick={() => onWeek(weeksBack + 1)} path="M15 5 8 12l7 7" />
+        <div className="text-center" aria-live="polite">
+          <div className="text-[15px] font-semibold">{weekName}</div>
+          <div className="text-[13px] text-ink-muted">{short(monday)} to {short(addDays(monday, 6))}</div>
+        </div>
+        <WeekArrow label="Next week" disabled={weekBusy || weeksBack === 0} onClick={() => onWeek(weeksBack - 1)} path="m9 5 7 7-7 7" />
+      </nav>
+
       <section aria-label="Summary" className="flex border-y border-line py-4">
         {stat("Daily target", d.profile.calorieTarget.toLocaleString(), "kcal", true)}
         {stat("Since first weigh-in", change === null ? "–" : `${change > 0 ? "+" : ""}${change.toFixed(1)}`, "kg")}
@@ -98,7 +139,7 @@ function Body({ d }: { d: Data }) {
         <div className="flex items-end justify-between">
           <div>
             <h2 className="text-[17px] font-semibold">Planned vs actual</h2>
-            <p className="text-[13px] text-ink-muted">Calories this week</p>
+            <p className="text-[13px] text-ink-muted">Calories, {weekName.toLowerCase()}</p>
           </div>
           <div className="flex gap-3 text-[12px] text-ink-muted">
             <span className="flex items-center gap-1.5"><span className="h-[9px] w-[9px] rounded-full" style={{ background: "#E3E3E0" }} />Plan</span>
@@ -117,7 +158,7 @@ function Body({ d }: { d: Data }) {
           </div>
         ))}
         <p className="mt-3 text-[13px] leading-relaxed text-ink-muted">
-          {t.followedRate != null ? `You followed your plan ${Math.round(t.followedRate * 100)}% of the time this week. ` : ""}
+          {t.followedRate != null ? `You followed your plan ${Math.round(t.followedRate * 100)}% of the time ${weeksBack === 0 ? "this week" : "that week"}. ` : "Nothing was logged that week. "}
           Your target adjusts weekly from your weigh-ins and never goes below your safety floor.
         </p>
       </section>

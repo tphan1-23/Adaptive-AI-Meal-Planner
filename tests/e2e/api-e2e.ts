@@ -121,6 +121,34 @@ async function main() {
     check("shopping list has items", shop.status === 200 && shop.body?.items?.length > 0, `status ${shop.status}`);
     check("signals endpoint answers", (await call("/api/signals")).status === 200);
 
+    console.log("\n5b. Ingredient swap goes into the recipe");
+    let swapEntry = "";
+    let from = "";
+    let offered: { name: string }[] = [];
+    for (const e of (await call("/api/plan")).body?.plan?.entries ?? []) {
+      const d = await call(`/api/entries/${e.id}`);
+      for (const i of d.body?.recipe?.ingredients ?? []) {
+        const r = await call("/api/substitute", { json: { entryId: e.id, ingredient: i.name } });
+        if (r.status !== 200) break;
+        if (r.body?.substitutes?.length > 0) {
+          [swapEntry, from, offered] = [e.id, i.name, r.body.substitutes];
+          break;
+        }
+      }
+      if (swapEntry) break;
+    }
+    check("an ingredient with a swap is found", !!swapEntry, from);
+    check("a swap that was not offered is refused (422)", (await call("/api/substitute", { json: { entryId: swapEntry, ingredient: from, use: "peanut oil" } })).status === 422);
+    const to = offered[0]?.name ?? "";
+    const used = await call("/api/substitute", { json: { entryId: swapEntry, ingredient: from, use: to } });
+    check("the offered swap is applied", used.status === 200, `status ${used.status}, ${from} -> ${to}`);
+    const changed = (await call(`/api/entries/${swapEntry}`)).body;
+    const names: string[] = changed?.modifiedRecipe?.ingredients?.map((i: { name: string }) => i.name) ?? [];
+    check("the recipe now lists the new ingredient, not the old one", names.includes(to) && !names.includes(from));
+    check("the original recipe is untouched", changed?.recipe?.ingredients?.some((i: { name: string }) => i.name === from) === true);
+    await call("/api/modify", { method: "DELETE", json: { entryId: swapEntry } });
+    check("undo returns to the original", (await call(`/api/entries/${swapEntry}`)).body?.modifiedRecipe === null);
+
     console.log("\n6. Photos and favorites");
     const recipeId: string = detail.body.recipe.id;
     check("recipe detail carries imageUrl and isFavorite", "imageUrl" in detail.body.recipe && detail.body.recipe.isFavorite === false);

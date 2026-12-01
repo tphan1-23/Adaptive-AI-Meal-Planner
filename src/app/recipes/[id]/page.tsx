@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { api, ApiError } from "@/lib/api";
 import type { Entry, MealLog, Profile } from "@/lib/api-types";
 import { addDays, dayKey, isoDay } from "@/lib/dates";
@@ -57,8 +57,9 @@ export default function RecipePage() {
   const [changing, setChanging] = useState(false);
   const [changeNote, setChangeNote] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    setState("loading");
+  // `quiet` refreshes after a change without blanking the page.
+  const load = useCallback(async (quiet = false) => {
+    if (!quiet) setState("loading");
     try {
       const [d, p] = await Promise.all([api<Detail>(`/api/entries/${id}`), api<{ profile: Profile | null }>("/api/profile")]);
       setDetail(d);
@@ -78,6 +79,9 @@ export default function RecipePage() {
   useEffect(() => {
     load();
   }, [load]);
+
+  // The two extra tools stay closed until the user asks for them.
+  const [openTool, setOpenTool] = useState<"convert" | "change" | null>(null);
 
   async function convert() {
     if (cookWith.length === 0) return setConvertNote("Pick at least one appliance to cook with.");
@@ -104,7 +108,7 @@ export default function RecipePage() {
       await api("/api/modify", { method: "POST", json: { entryId: id, request } });
       setChangeText("");
       setShowOriginal(false);
-      await load();
+      await load(true);
     } catch (e) {
       const status = e instanceof ApiError ? e.status : 0;
       setChangeNote(status === 422 ? "That change couldn't be made safely for you. Try different wording." : (e as Error).message);
@@ -117,7 +121,7 @@ export default function RecipePage() {
     setChanging(true);
     try {
       await api("/api/modify", { method: "DELETE", json: { entryId: id } });
-      await load();
+      await load(true);
     } catch (e) {
       setChangeNote((e as Error).message);
     } finally {
@@ -149,7 +153,7 @@ export default function RecipePage() {
         {state === "loading" ? <div className="flex justify-center py-16"><Spinner /></div> : (
           <div>
             <ErrorText>{error}</ErrorText>
-            <Button variant="outline" className="mt-4" onClick={load}>Try again</Button>
+            <Button variant="outline" className="mt-4" onClick={() => load()}>Try again</Button>
           </div>
         )}
       </main>
@@ -193,6 +197,21 @@ export default function RecipePage() {
           </span>
         </div>
 
+        {detail.modifiedRecipe && (
+          <div className="mb-5 rounded-[14px] bg-brand-soft p-3.5">
+            <p className="text-[13px] leading-relaxed">
+              <strong className="font-semibold text-brand-dark">Your version. </strong>
+              <span className="text-ink-muted">
+                Changed: {detail.modifiedRecipe.request}. Allergies were re-checked.
+                {detail.modifiedRecipe.caloriesVerified === false ? " Calories show the original number." : ""}
+              </span>
+            </p>
+            <button type="button" onClick={undoChange} disabled={changing} className="mt-2 text-[13px] font-semibold text-brand-dark underline disabled:opacity-40">
+              Undo my changes
+            </button>
+          </div>
+        )}
+
         <div role="tablist" className="mb-2 flex rounded-[14px] p-1" style={{ backgroundColor: "#F3F3F1" }}>
           {(["ingr", "method"] as const).map((t) => (
             <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={cx("h-11 flex-1 rounded-[11px] text-[15px]", tab === t ? "bg-white font-semibold text-ink" : "font-medium text-ink-muted")}>
@@ -216,9 +235,8 @@ export default function RecipePage() {
           </div>
         ) : (
           <div className="flex flex-col gap-3 pt-1">
-            <div className="rounded-[18px] bg-surface p-4">
-              <p className="text-[15px] font-semibold">Cook it a different way</p>
-              <p className="mb-3 mt-1 text-[13px] text-ink-muted">
+            <Tool title="Cook it a different way" open={openTool === "convert"} onToggle={() => setOpenTool(openTool === "convert" ? null : "convert")}>
+              <p className="mb-3 text-[13px] text-ink-muted">
                 {needs.length > 0 ? `This recipe uses ${needs.map(niceName).join(", ").toLowerCase()}. ` : ""}
                 Pick what you want to use and we&apos;ll rewrite the steps for it.
               </p>
@@ -228,29 +246,16 @@ export default function RecipePage() {
               <Button loading={converting} onClick={convert}>{detail.convertedSteps.length > 0 ? "Convert again" : "Convert steps"}</Button>
               {converting && <p className="mt-2 text-[13px] text-ink-muted">This can take up to 30 seconds.</p>}
               {convertNote && <p className="mt-2 text-[13px] text-ink-muted">{convertNote}</p>}
-            </div>
+            </Tool>
 
-            <div className="rounded-[18px] bg-surface p-4">
-              <p className="text-[15px] font-semibold">Change this recipe</p>
-              {detail.modifiedRecipe ? (
-                <>
-                  <p className="mb-3 mt-1 text-[13px] text-ink-muted">
-                    Your version: &quot;{detail.modifiedRecipe.request}&quot;. Allergies were re-checked.
-                    {detail.modifiedRecipe.caloriesVerified === false ? " Calories could not be re-checked, so the original number is shown." : ""}
-                  </p>
-                  <Button variant="outline" loading={changing} onClick={undoChange}>Undo my change</Button>
-                </>
-              ) : (
-                <>
-                  <p className="mb-3 mt-1 text-[13px] text-ink-muted">Say what to change, like &quot;make it vegetarian&quot; or &quot;less spicy&quot;. It only changes your copy.</p>
-                  <label htmlFor="change" className="sr-only">Describe the change</label>
-                  <input id="change" value={changeText} maxLength={200} onChange={(e) => setChangeText(e.target.value)} onKeyDown={(e) => e.key === "Enter" && !changing && applyChange()} placeholder="Make it vegetarian" className="mb-3 h-[50px] w-full rounded-full border border-line bg-white px-[18px] text-[15px] outline-none focus:border-ink" />
-                  <Button loading={changing} onClick={applyChange}>Apply change</Button>
-                  {changing && <p className="mt-2 text-[13px] text-ink-muted">This can take up to 30 seconds.</p>}
-                </>
-              )}
+            <Tool title="Change this recipe" open={openTool === "change"} onToggle={() => setOpenTool(openTool === "change" ? null : "change")}>
+              <p className="mb-3 text-[13px] text-ink-muted">Say what to change, like &quot;make it vegetarian&quot; or &quot;less spicy&quot;. It only changes your copy.</p>
+              <label htmlFor="change" className="sr-only">Describe the change</label>
+              <input id="change" value={changeText} maxLength={200} onChange={(e) => setChangeText(e.target.value)} onKeyDown={(e) => e.key === "Enter" && !changing && applyChange()} placeholder="Make it vegetarian" className="mb-3 h-[50px] w-full rounded-full border border-line bg-white px-[18px] text-[15px] outline-none focus:border-ink" />
+              <Button loading={changing} onClick={applyChange}>Apply change</Button>
+              {changing && <p className="mt-2 text-[13px] text-ink-muted">This can take up to 30 seconds.</p>}
               {changeNote && <p className="mt-2 text-[13px] text-ink-muted">{changeNote}</p>}
-            </div>
+            </Tool>
 
             {detail.convertedSteps.length > 0 && (
               <div className={cx("rounded-[18px] p-4", converted ? "bg-brand-soft" : "bg-surface")}>
@@ -281,15 +286,41 @@ export default function RecipePage() {
       </div>
 
       {logOpen && <LogMealSheet entryId={entry.id} recipeId={recipe.id} planned={Math.round(shown.calories)} existing={existingLog} onClose={() => setLogOpen(false)} onSaved={(l) => { setExistingLog(l); setLogOpen(false); }} />}
-      {swapIngredient && <IngredientSheet entryId={entry.id} ingredient={swapIngredient} onClose={() => setSwapIngredient(null)} />}
+      {swapIngredient && (
+        <IngredientSheet
+          entryId={entry.id}
+          ingredient={swapIngredient}
+          onClose={() => setSwapIngredient(null)}
+          onSwapped={async () => {
+            setSwapIngredient(null);
+            setShowOriginal(false);
+            setTab("ingr");
+            await load(true);
+          }}
+        />
+      )}
     </>
   );
 }
 
-/** Suggested replacements for one ingredient: matched on calories and macros in code, never containing the user's allergens. */
-function IngredientSheet({ entryId, ingredient, onClose }: { entryId: string; ingredient: string; onClose: () => void }) {
+/** A closed section that opens when tapped, so extra tools do not fill the page. */
+function Tool({ title, open, onToggle, children }: { title: string; open: boolean; onToggle: () => void; children: ReactNode }) {
+  return (
+    <div className="rounded-[18px] bg-surface">
+      <button type="button" aria-expanded={open} onClick={onToggle} className="flex min-h-[54px] w-full items-center justify-between px-4 text-left text-[15px] font-semibold">
+        {title}
+        <svg aria-hidden width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" className={cx("flex-none transition-transform", open && "rotate-180")}><path d="m6 9 6 6 6-6" /></svg>
+      </button>
+      {open && <div className="px-4 pb-4">{children}</div>}
+    </div>
+  );
+}
+
+/** Replacements for one ingredient: foods that cook the same way, never containing the user's allergens. */
+function IngredientSheet({ entryId, ingredient, onClose, onSwapped }: { entryId: string; ingredient: string; onClose: () => void; onSwapped: () => void }) {
   const [subs, setSubs] = useState<Substitute[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState<string | null>(null);
 
   useEffect(() => {
     api<{ substitutes: Substitute[] }>("/api/substitute", { method: "POST", json: { entryId, ingredient } })
@@ -301,18 +332,32 @@ function IngredientSheet({ entryId, ingredient, onClose }: { entryId: string; in
       });
   }, [entryId, ingredient]);
 
+  async function choose(name: string) {
+    setSaving(name);
+    setError(null);
+    try {
+      await api("/api/substitute", { method: "POST", json: { entryId, ingredient, use: name } });
+      onSwapped();
+    } catch (e) {
+      setError((e as Error).message);
+      setSaving(null);
+    }
+  }
+
   return (
     <Sheet title={`Swap ${ingredient}`} onClose={onClose}>
-      <p className="mb-3 text-[14px] text-ink-muted">Close swaps by calories and nutrition, checked against your allergies and diet.</p>
+      <p className="mb-3 text-[14px] text-ink-muted">Swaps that cook the same way, checked against your allergies and diet.</p>
       {!subs && !error && <div className="flex justify-center py-6"><Spinner /></div>}
-      {subs && subs.length === 0 && <p className="py-3 text-[14px] text-ink-muted">No close swap for this one. It&apos;s best kept as it is.</p>}
+      {subs && subs.length === 0 && <p className="py-3 text-[14px] text-ink-muted">No good swap for this one. It&apos;s best kept as it is.</p>}
       {subs?.map((s) => (
-        <div key={s.name} className="flex flex-col gap-1 border-t border-line py-3">
-          <div className="flex items-center gap-2">
-            <span className="text-[16px] font-semibold">{cap(s.name)}</span>
-            {s.quality === "rough" && <span className="rounded-[10px] border border-line px-2 py-0.5 text-[12px] text-ink-muted">rougher match</span>}
+        <div key={s.name} className="flex items-center gap-3 border-t border-line py-3">
+          <div className="flex-1">
+            <div className="text-[16px] font-semibold">{cap(s.name)}</div>
+            <p className="text-[14px] text-ink-muted">{s.note}</p>
           </div>
-          <p className="text-[14px] text-ink-muted">{s.note}</p>
+          <button type="button" aria-label={`Use ${s.name}`} disabled={saving !== null} onClick={() => choose(s.name)} className="h-9 flex-none rounded-full bg-brand px-4 text-[13px] font-semibold text-white disabled:opacity-40">
+            {saving === s.name ? "Saving" : "Use"}
+          </button>
         </div>
       ))}
       <ErrorText>{error}</ErrorText>

@@ -296,7 +296,7 @@ async function attemptGenerate(
  * sentence does not mention the substitute, and the caller uses a template.
  */
 export async function phraseSubstitution(
-  input: { recipeName: string; original: string; substitute: string; grams: number; originalGrams: number },
+  input: { recipeName: string; original: string; substitute: string; grams?: number; originalGrams?: number },
   llm: Llm = callGemini,
 ): Promise<string | null> {
   try {
@@ -304,8 +304,10 @@ export async function phraseSubstitution(
       llm,
       `Write ONE short, friendly sentence suggesting this ingredient swap in a recipe. Use only these facts and add no others. ` +
         `Reply JSON {"sentence": string}.\n` +
-        `Recipe: ${JSON.stringify(clip(input.recipeName, 120))}. Original: ${JSON.stringify(clip(input.original, 80))} ` +
-        `(${Math.round(input.originalGrams)} g). Swap for: ${JSON.stringify(clip(input.substitute, 80))} (${Math.round(input.grams)} g, same calories).`,
+        `Recipe: ${JSON.stringify(clip(input.recipeName, 120))}. Original: ${JSON.stringify(clip(input.original, 80))}` +
+        (input.originalGrams ? ` (${Math.round(input.originalGrams)} g)` : "") +
+        `. Swap for: ${JSON.stringify(clip(input.substitute, 80))}` +
+        (input.grams ? ` (${Math.round(input.grams)} g, same calories).` : ". Do not state any amount."),
       z.object({ sentence: z.string().min(5) }),
       CHOOSE_MS,
     );

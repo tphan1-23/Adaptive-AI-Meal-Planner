@@ -26,14 +26,14 @@ const KEYWORDS: Record<Allergen, string[]> = {
     "wheat", "flour", "bread", "breadcrumb", "pasta", "noodle", "spaghetti", "macaroni", "lasagna", "barley", "rye",
     "couscous", "semolina", "bulgur", "seitan", "cracker", "tortilla", "pita", "bun", "farro", "spelt",
     "tortellini", "ravioli", "gnocchi", "fettuccine", "linguine", "penne", "rigatoni", "orzo", "ziti", "vermicelli",
-    "tagliatelle", "rotini", "fusilli", "manicotti", "cannelloni",
+    "tagliatelle", "rotini", "fusilli", "manicotti", "cannelloni", "orecchiette", "farfalle", "panko", "udon", "soba",
   ],
   dairy: [
     "milk", "cheese", "butter", "cream", "yogurt", "yoghurt", "whey", "ghee", "custard", "buttermilk", "casein",
     "parmesan", "mozzarella", "cheddar", "ricotta", "feta", "gruyere", "fontina", "mascarpone", "brie", "camembert",
-    "provolone", "gouda", "kefir", "half and half",
+    "provolone", "gouda", "kefir", "half and half", "queso", "creme fraiche",
   ],
-  soy: ["soy", "soya", "soybean", "soyabean", "soymilk", "tofu", "tempeh", "edamame", "miso"],
+  soy: ["soy", "soya", "soybean", "soyabean", "soymilk", "tofu", "tempeh", "edamame", "miso", "tamari"],
   egg: ["egg", "mayonnaise", "mayo", "meringue"],
   sesame: ["sesame", "tahini"],
   fish: [

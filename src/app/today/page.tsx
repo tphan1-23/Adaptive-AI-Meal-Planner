@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import type { Entry, MealLog, Plan, Profile, WeighIn, Suggestion } from "@/lib/api-types";
-import { addDays, dayKey, isoDay, parseDay } from "@/lib/dates";
+import { addDays, dayKey, isoDay, mondayOf, parseDay } from "@/lib/dates";
 import { createSupabaseBrowser } from "@/lib/supabase-browser";
 import { cap } from "@/lib/vocab";
 import BowlArt from "@/components/BowlArt";
@@ -27,6 +27,7 @@ export default function TodayPage() {
   const [weighIns, setWeighIns] = useState<WeighIn[]>([]);
   const [logs, setLogs] = useState<MealLog[]>([]);
   const [selected, setSelected] = useState(todayKey);
+  const [weeksBack, setWeeksBack] = useState(0); // 0 = this week; earlier weeks are history
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
   const [error, setError] = useState<string | null>(null);
   const [reasons, setReasons] = useState<Record<string, string>>({});
@@ -46,11 +47,14 @@ export default function TodayPage() {
       }
       setProfile(p.profile);
       setWeighIns(l.logs);
+      const inWeek = isoDay(addDays(new Date(), -7 * weeksBack));
       try {
-        setPlan((await api<{ plan: Plan }>("/api/plan")).plan);
+        setPlan((await api<{ plan: Plan }>(`/api/plan?date=${inWeek}`)).plan);
       } catch (e) {
         if (!(e instanceof ApiError) || e.status !== 404) throw e;
-        setPlan((await api<{ plan: Plan }>("/api/plan", { method: "POST", json: {} })).plan); // no plan yet
+        // Only the current week gets a new plan. A past week without one stays empty.
+        if (weeksBack === 0) setPlan((await api<{ plan: Plan }>("/api/plan", { method: "POST", json: {} })).plan);
+        else setPlan({ id: "", weekStart: isoDay(mondayOf(parseDay(inWeek))), calorieTarget: 0, entries: [] });
       }
       setState("ready");
     } catch (e) {
@@ -61,7 +65,12 @@ export default function TodayPage() {
       setError((e as Error).message);
       setState("error");
     }
-  }, []);
+  }, [weeksBack]);
+
+  function showWeek(back: number) {
+    setWeeksBack(back);
+    setSelected(isoDay(addDays(new Date(), -7 * back))); // the same weekday in that week
+  }
 
   useEffect(() => {
     load();
@@ -122,7 +131,17 @@ export default function TodayPage() {
 
         {state === "ready" && plan && profile && (
           <>
-            <nav aria-label="This week" className="flex">
+            <div className="flex items-center justify-between">
+              <button type="button" aria-label="Previous week" disabled={weeksBack >= 26} onClick={() => showWeek(weeksBack + 1)} className="flex h-11 w-11 items-center justify-center rounded-full bg-surface disabled:opacity-30">
+                <svg aria-hidden width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M15 5 8 12l7 7" /></svg>
+              </button>
+              <span aria-live="polite" className="text-[14px] font-semibold">{weeksBack === 0 ? "This week" : weeksBack === 1 ? "Last week" : `${weeksBack} weeks ago`}</span>
+              <button type="button" aria-label="Next week" disabled={weeksBack === 0} onClick={() => showWeek(weeksBack - 1)} className="flex h-11 w-11 items-center justify-center rounded-full bg-surface disabled:opacity-30">
+                <svg aria-hidden width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="m9 5 7 7-7 7" /></svg>
+              </button>
+            </div>
+
+            <nav aria-label="Days of the week" className="flex">
               {days.map((d) => {
                 const key = isoDay(d);
                 const on = key === selectedKey;
@@ -137,20 +156,22 @@ export default function TodayPage() {
 
             {entries.length === 0 && <p className="py-8 text-center text-[15px] text-ink-muted">Nothing planned for this day.</p>}
             {entries.map((e) => (
-              <MealCard key={e.id} entry={e} profile={profile} target={plan.calorieTarget} reason={reasons[e.id]} logged={logs.find((l) => l.entryId === e.id)} canLog={canLog} onSwap={() => setSwapFor(e)} onLog={() => setLogFor(e)} />
+              <MealCard key={e.id} entry={e} profile={profile} target={plan.calorieTarget} reason={reasons[e.id]} logged={logs.find((l) => l.entryId === e.id)} canLog={canLog} onSwap={weeksBack === 0 ? () => setSwapFor(e) : undefined} onLog={() => setLogFor(e)} />
             ))}
 
-            <Button variant="outline" onClick={() => setGenOpen(true)}>Create a new recipe for me</Button>
+            {weeksBack === 0 && <Button variant="outline" onClick={() => setGenOpen(true)}>Create a new recipe for me</Button>}
 
-            <EatenToday logs={logs} target={profile.calorieTarget} canLog={canLog} onAdd={() => setFoodOpen(true)} onRemoved={loadLogs} />
+            <EatenToday past={selectedKey < todayKey} logs={logs} target={profile.calorieTarget} canLog={canLog} onAdd={() => setFoodOpen(true)} onRemoved={loadLogs} />
 
-            <WeighInCard
-              last={weighIns[0]}
-              onSaved={(log, adj) => {
-                setWeighIns((w) => [log, ...w]);
-                if (adj?.changed) setProfile((p) => (p ? { ...p, calorieTarget: adj.newTarget } : p));
-              }}
-            />
+            {weeksBack === 0 && (
+              <WeighInCard
+                last={weighIns[0]}
+                onSaved={(log, adj) => {
+                  setWeighIns((w) => [log, ...w]);
+                  if (adj?.changed) setProfile((p) => (p ? { ...p, calorieTarget: adj.newTarget } : p));
+                }}
+              />
+            )}
           </>
         )}
       </main>
@@ -204,7 +225,7 @@ export default function TodayPage() {
   );
 }
 
-function MealCard({ entry, profile, target, reason, logged, canLog, onSwap, onLog }: { entry: Entry; profile: Profile; target: number; reason?: string; logged?: MealLog; canLog: boolean; onSwap: () => void; onLog: () => void }) {
+function MealCard({ entry, profile, target, reason, logged, canLog, onSwap, onLog }: { entry: Entry; profile: Profile; target: number; reason?: string; logged?: MealLog; canLog: boolean; onSwap?: () => void; onLog: () => void }) {
   const r = entry.recipe;
   const tags = [profile.diet ? cap(profile.diet) : null, ...profile.allergies.map((a) => `${cap(a)} free`), cap(entry.mealType)].filter(Boolean);
   const share = Math.min(100, Math.round((r.calories / Math.max(1, target)) * 100));
@@ -242,7 +263,7 @@ function MealCard({ entry, profile, target, reason, logged, canLog, onSwap, onLo
       </div>
       <div className="flex gap-2.5">
         <Link href={`/recipes/${entry.id}`} className="flex h-[52px] flex-1 items-center justify-center rounded-full bg-brand font-semibold text-white hover:bg-brand-dark">Open recipe</Link>
-        <button type="button" onClick={onSwap} className="h-[52px] flex-1 rounded-full border border-ink bg-white font-semibold hover:bg-surface">Swap it</button>
+        {onSwap && <button type="button" onClick={onSwap} className="h-[52px] flex-1 rounded-full border border-ink bg-white font-semibold hover:bg-surface">Swap it</button>}
       </div>
       {canLog && <Button variant="outline" onClick={onLog}>{status ? `Logged: ${status} (edit)` : "Log this meal"}</Button>}
     </section>
@@ -250,7 +271,7 @@ function MealCard({ entry, profile, target, reason, logged, canLog, onSwap, onLo
 }
 
 /** What was eaten on the selected day against the target, with a button to add other food. */
-function EatenToday({ logs, target, canLog, onAdd, onRemoved }: { logs: MealLog[]; target: number; canLog: boolean; onAdd: () => void; onRemoved: () => void }) {
+function EatenToday({ logs, target, canLog, onAdd, onRemoved, past }: { logs: MealLog[]; target: number; canLog: boolean; onAdd: () => void; onRemoved: () => void; past: boolean }) {
   const [busy, setBusy] = useState<string | null>(null);
   const eaten = logs.reduce((sum, l) => sum + (l.status === "skipped" ? 0 : l.calories), 0);
   const pct = Math.min(100, Math.round((eaten / Math.max(1, target)) * 100));
@@ -270,7 +291,7 @@ function EatenToday({ logs, target, canLog, onAdd, onRemoved }: { logs: MealLog[
   return (
     <section aria-label="Eaten today" className="flex flex-col gap-3 border-t border-line pt-5">
       <div className="flex items-baseline justify-between">
-        <h2 className="text-[17px] font-semibold">Eaten so far</h2>
+        <h2 className="text-[17px] font-semibold">{past ? "Eaten that day" : "Eaten so far"}</h2>
         <span className="text-[16px] font-semibold">{Math.round(eaten).toLocaleString()} <span className="font-normal text-ink-muted">of {target.toLocaleString()} kcal</span></span>
       </div>
       <div className="h-1 rounded-sm bg-line"><div className={cx("h-1 rounded-sm", eaten > target ? "bg-brand-dark" : "bg-brand")} style={{ width: `${pct}%` }} /></div>

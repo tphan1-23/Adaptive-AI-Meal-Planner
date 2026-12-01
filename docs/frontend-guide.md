@@ -106,7 +106,11 @@ email-confirmation settings are switched on.
 - **Change this recipe:** a text box, `POST /api/modify { entryId, request }`, and an "undo" button,
   `DELETE /api/modify { entryId }`. A `422` means the change could not be made safely: ask for different wording.
 - **Swap an ingredient:** a button next to each ingredient, `POST /api/substitute { entryId, ingredient }`. Show up to
-  3 swaps with their `note`. `quality: "rough"` means a weaker match, so label it. An empty list means "no close swap".
+  3 swaps with their `note` and a "Use" button, which sends the same body with `use`, then reload the recipe so the
+  new ingredient and steps show. An empty list means "no good swap".
+- "Convert" and "Change this recipe" are closed sections that open when tapped.
+- Earlier weeks: `/today` has previous and next week arrows (`GET /api/plan?date=`). Never create a plan for a past
+  week (show an empty day), and hide swapping, generating and weigh-in there.
 - **Save / like:** `POST /api/signals { recipeId, type: "favorite" }` (the recipe id is in the `recipe` object).
   Skipping or rating a meal uses the same route.
 - Show allergens and diet tags from `recipe.allergens` and `recipe.diets`.
@@ -117,6 +121,7 @@ email-confirmation settings are switched on.
 - Quantities for dataset recipes are placeholders: show the name, and `mealCount` ("used in 3 meals") instead.
 
 ### /dashboard
+- Week arrows move through earlier weeks with `GET /api/adherence?from=<monday>&to=<sunday>`.
 - Weight: `GET /api/logs` for the history and `POST /api/logs { weightKg }` for a new weigh-in. The answer can include an
   `adjustment` (the calorie target changed): tell the user why, using its `reason`.
 - Current target: `GET /api/profile`.
