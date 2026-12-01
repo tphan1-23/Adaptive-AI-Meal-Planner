@@ -79,5 +79,7 @@ These live in the Supabase settings, so they cannot be checked from the code. So
 - The web app and API run on Vercel; `vercel.json` sets the region next to the database and gives the API routes a 60-second limit (the AI calls take 5 to 25 seconds).
 - Secrets (`SUPABASE_SERVICE_ROLE_KEY`, `GEMINI_API_KEY`, `DATABASE_URL`, `DIRECT_URL`) are stored as sensitive environment variables in the Vercel project, never in the repo. The two `NEXT_PUBLIC_` values are public by design.
 - Deployed from the command line (`vercel deploy --prod`), not connected to GitHub, so a push never deploys by itself.
+  `.vercelignore` keeps local `.env` files out of the upload. Vercel also refuses a deploy unless the commit author's
+  GitHub account is connected to the deploying Vercel account (Account Settings, Authentication).
 - In Supabase (Authentication, URL Configuration) the deployed address and its `/reset-password` page must be allowed redirect URLs.
 - The phone app uses the deployed address as `EXPO_PUBLIC_API_URL` in `mobile/.env`.

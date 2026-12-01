@@ -3,3 +3,5 @@ tests
 docs
 scripts
 .github
+.env
+.env.*
