@@ -204,3 +204,12 @@ model Ingredient {
 
   @@index([category])
 }
+
+// The name a user is called by and can sign in with. Kept apart from Profile because it is chosen at sign-up,
+// before onboarding creates the profile. userId = Supabase auth user id.
+model Username {
+  userId    String   @id @db.Uuid
+  name      String // as the user typed it
+  key       String   @unique // lowercase, so "Sam" and "sam" are the same name
+  createdAt DateTime @default(now())
+}

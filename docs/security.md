@@ -8,7 +8,7 @@ This page records what was checked, what was fixed, and what is still open, so t
 | Area | Result |
 | --- | --- |
 | Secrets in git | None in any commit on any branch (searched for Supabase keys, Gemini keys, JWTs and database URLs). `.env` was never committed and is ignored. |
-| Login check on every route | All 20 route files (30 handlers) go through `withUser` (re-counted 2026-11-30; it was 15 files and 28 handlers at the time of the first review). Logged out always gives `401`. |
+| Login check on every route | All routes that touch user data go through `withUser` and give `401` when logged out. The only public ones are `POST /api/auth/login` and `POST /api/auth/signup`. |
 | Each user sees only their own data | Every database query on user data is tied to the logged-in user's id (checked query by query). A second real user got `404` on the first user's entries, plan, meal logs, shopping list and private AI recipes. The app connects with a database role that bypasses row-level security, so this scoping in code is the only protection, and it holds. |
 | Database exposed through Supabase's own API | All 12 tables in `public` have row-level security on, there are no open policies, and the public roles (`anon`, `authenticated`) have no grants. The public key alone cannot read anything. |
 | Keys in the browser | Only `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` are public. The Gemini key is not used anywhere in `src`. The service-role key is used in exactly one server-only file, `src/server/auth/admin.ts`, for deleting an account; it is never sent to a client and never goes in `mobile/.env` or a `NEXT_PUBLIC_` variable. |
@@ -18,6 +18,14 @@ This page records what was checked, what was fixed, and what is still open, so t
 | Injection | The one raw SQL query is a fixed template with no user input. All other queries go through Prisma. No `eval`, no `dangerouslySetInnerHTML`. |
 | AI misuse | Free text from users reaches Gemini only as quoted data. The AI's answer is validated in code: the pick must be in the shortlist, allergens and diet are re-checked on the real ingredient names, nutrition is computed, never taken from the AI. AI calls are limited per user. Errors from the AI are never shown to the user. |
 | Error messages | Errors are fixed strings. Stack traces and database errors are not returned. |
+
+## Usernames and passwords (added 2026-11-30)
+- `POST /api/auth/login` looks up the email on the server and never returns it. A wrong name and a wrong password give
+  the same answer, and tries are limited per name and per address (kept in memory, see item C).
+- Sign-up tells the visitor when a username is taken, so names can be discovered. They are not secrets.
+- The password rules are checked in the app and in `/api/auth/signup`. Supabase can still be called directly, so also
+  set the same minimum under Authentication, Sign In / Providers, Password requirements.
+- `Username` has row-level security on and no grants to the public roles. Account deletion removes it.
 
 ## Fixed in this review
 
@@ -83,5 +91,8 @@ These live in the Supabase settings, so they cannot be checked from the code. So
   GitHub account is connected to the deploying Vercel account (Account Settings, Authentication).
 - Password-reset links carry a one-time recovery session in the address fragment (never sent to our server, removed
   from the address bar once read). This replaced the same-browser-only link, which failed from mail apps.
+- Account emails are sent through the project's own Gmail sender (Supabase, Authentication, Emails, SMTP Settings),
+  because the built-in sender allows only a few emails an hour. The app password is stored only in Supabase. The
+  styled messages are kept in `docs/email-templates/` and pasted into Authentication, Emails, Templates.
 - In Supabase (Authentication, URL Configuration) the deployed address and its `/reset-password` page must be allowed redirect URLs.
 - The phone app uses the deployed address as `EXPO_PUBLIC_API_URL` in `mobile/.env`.

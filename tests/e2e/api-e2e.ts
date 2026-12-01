@@ -293,6 +293,20 @@ async function main() {
       check("its allergen check passed (no peanut)", !(gen.body?.recipe?.allergens ?? []).includes("peanut"));
     }
 
+    console.log("\n9h. Usernames");
+    const uname = `e2e_${randomBytes(5).toString("hex")}`;
+    check("a bad username is refused (400)", (await call("/api/username", { method: "PUT", json: { username: "a@b" } })).status === 400);
+    check("a username can be chosen", (await call("/api/username", { method: "PUT", json: { username: uname } })).status === 200);
+    check("it is returned", (await call("/api/username")).body?.username === uname);
+    const byName = await call("/api/auth/login", { json: { username: uname.toUpperCase(), password }, auth: false });
+    check("signing in with the username works, in any case", byName.status === 200 && !JSON.stringify(byName.body).includes("@"), `status ${byName.status}`);
+    const wrongPw = await call("/api/auth/login", { json: { username: uname, password: "not-it" }, auth: false });
+    const noUser = await call("/api/auth/login", { json: { username: "nobody_here_x", password }, auth: false });
+    check("a wrong password and an unknown name look the same (401)", wrongPw.status === 401 && noUser.status === 401 && wrongPw.body?.error === noUser.body?.error);
+    // These two are refused before any account is created or email sent.
+    check("sign-up refuses a weak password", (await call("/api/auth/signup", { json: { email: "weak@example.test", username: "weak_one_x", password: "abc" }, auth: false })).status === 400);
+    check("sign-up refuses a taken username (409)", (await call("/api/auth/signup", { json: { email: "taken@example.test", username: uname, password: "Tomato42soup" }, auth: false })).status === 409);
+
     console.log("\n10. Deleting the account");
     check("missing confirmation -> 400", (await call("/api/account", { method: "DELETE", json: { password } })).status === 400);
     check("wrong password -> 403 and nothing deleted", (await call("/api/account", { method: "DELETE", json: { confirm: "DELETE", password: "not-it" } })).status === 403 && (await prisma.profile.count({ where: { id: userId! } })) === 1);
@@ -300,6 +314,7 @@ async function main() {
     const del = await call("/api/account", { method: "DELETE", json: { confirm: "DELETE", password } });
     check("correct password deletes the account", del.status === 200 && del.body?.deleted === true, `status ${del.status} ${del.body?.error ?? ""}`);
     check("profile and data are gone", (await prisma.profile.count({ where: { id: userId! } })) === 0 && (await prisma.planEntry.count({ where: { userId: userId! } })) === 0);
+    check("the username is freed", (await prisma.username.count({ where: { userId: userId! } })) === 0);
     check("the login is gone too", (await admin.auth.admin.getUserById(userId!)).data.user === null);
     check("the old token no longer works", (await call("/api/profile")).status === 401);
     userId = null; // already deleted by the endpoint, nothing left to clean up
@@ -307,6 +322,7 @@ async function main() {
     // Clean up even if a step threw: profile rows first (cascade), then the auth user.
     if (userId) {
       await prisma.profile.deleteMany({ where: { id: userId } });
+      await prisma.username.deleteMany({ where: { userId } });
       const del = await admin.auth.admin.deleteUser(userId);
       console.log(`\nCleanup: test user ${del.error ? "NOT deleted: " + del.error.message : "deleted"}`);
     }

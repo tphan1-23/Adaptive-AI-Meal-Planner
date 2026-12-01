@@ -158,6 +158,20 @@ Returns `201 { "entry": { … } }`. Use `POST /api/swap` instead to replace a me
 
 Show the `error` text, and when `suggestions` is present offer them as "add one of these instead".
 
+## Accounts and usernames
+A username is 3 to 20 letters, numbers or underscores, starting with a letter. It is unique ignoring case. New
+passwords need at least 8 characters with a lowercase letter, an uppercase letter and a number.
+
+| Route | Login needed | Body | Returns |
+| --- | --- | --- | --- |
+| `POST /api/auth/signup` | no | `{ email, password, username }` | `{ signedIn }` (`false`: confirm the email first). 400 rules not met, 409 username taken, 429 too many tries |
+| `POST /api/auth/login` | no | `{ username, password }` | `{ ok: true }` and the login cookies. 401 wrong name or password, 403 email not confirmed, 429 too many tries |
+| `GET /api/username` | yes | | `{ username }` or `null` |
+| `PUT /api/username` | yes | `{ username }` | `{ username }`. 400 not allowed, 409 taken |
+
+Signing in with an email goes straight to Supabase from the app. `/api/auth/login` sets web cookies, so it is not for
+the phone app.
+
 ## Recipe detail
 
 ### `GET /api/entries/:id`

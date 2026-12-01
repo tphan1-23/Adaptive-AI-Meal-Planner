@@ -45,3 +45,8 @@ nav,
     font-size: 16px !important;
   }
 }
+
+/* Edge adds its own reveal button to password boxes; we already have Show/Hide. */
+input::-ms-reveal {
+  display: none;
+}

@@ -6,6 +6,9 @@ import { APP_NAME } from "@/lib/brand";
 import { createRecoveryRequestClient, createSupabaseBrowser } from "@/lib/supabase-browser";
 import { safeNextPath } from "@/server/auth/routes";
 import { Button, ErrorText, Input, Label, Segmented } from "@/components/ui";
+import { PasswordInput, PasswordRules } from "@/components/PasswordField";
+import { passwordProblem } from "@/lib/password";
+import { USERNAME_HINT, usernameProblem } from "@/lib/username";
 
 type Mode = "signin" | "signup";
 const isEmail = (e: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e.trim());
@@ -24,12 +27,16 @@ function LoginForm() {
   const [mode, setMode] = useState<Mode>("signin");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [showPw, setShowPw] = useState(false);
+  const [username, setUsername] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
 
-  const canSubmit = isEmail(email) && password.length >= (mode === "signup" ? 6 : 1);
+  // When signing in, the first box takes an email or a username.
+  const canSubmit =
+    mode === "signup"
+      ? isEmail(email) && !usernameProblem(username) && !passwordProblem(password)
+      : (isEmail(email) || !usernameProblem(email)) && password.length >= 1;
 
   /** After a session exists: new users go to onboarding, others to where they were going. */
   async function goOn() {
@@ -44,6 +51,13 @@ function LoginForm() {
     window.location.assign(hasProfile ? safeNextPath(next) : "/onboarding");
   }
 
+  async function post(path: string, body: object): Promise<{ signedIn?: boolean }> {
+    const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) throw new Error(data?.error ?? "Something went wrong. Try again.");
+    return data;
+  }
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!canSubmit || loading) return;
@@ -53,17 +67,16 @@ function LoginForm() {
     const supabase = createSupabaseBrowser();
     try {
       if (mode === "signin") {
-        const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
-        if (error) throw error;
+        if (isEmail(email)) {
+          const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+          if (error) throw error;
+        } else {
+          await post("/api/auth/login", { username: email.trim(), password });
+        }
         await goOn();
       } else {
-        const { data, error } = await supabase.auth.signUp({
-          email: email.trim(),
-          password,
-          options: { emailRedirectTo: `${window.location.origin}/login` },
-        });
-        if (error) throw error;
-        if (data.session) {
+        const data = await post("/api/auth/signup", { email: email.trim(), password, username: username.trim() });
+        if (data.signedIn) {
           await goOn();
         } else {
           // Supabase project requires email confirmation.
@@ -119,32 +132,37 @@ function LoginForm() {
         />
 
         <div className="mt-6">
-          <Label htmlFor="email">Email</Label>
+          <Label htmlFor="email">{mode === "signin" ? "Email or username" : "Email"}</Label>
           <Input
             id="email"
-            type="email"
-            autoComplete="email"
+            type={mode === "signin" ? "text" : "email"}
+            autoComplete={mode === "signin" ? "username" : "email"}
+            autoCapitalize="none"
+            spellCheck={false}
             placeholder="you@example.com"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
           />
         </div>
 
+        {mode === "signup" ? (
+          <div className="mt-4">
+            <Label htmlFor="username">Username</Label>
+            <Input id="username" autoComplete="nickname" autoCapitalize="none" spellCheck={false} maxLength={20} placeholder="What should we call you?" value={username} onChange={(e) => setUsername(e.target.value)} />
+            <p className={`mt-1.5 text-[12px] ${username && usernameProblem(username) ? "text-brand" : "text-ink-muted"}`}>{USERNAME_HINT}</p>
+          </div>
+        ) : null}
+
         <div className="mt-4">
           <Label htmlFor="password">Password</Label>
-          <Input
+          <PasswordInput
             id="password"
-            type={showPw ? "text" : "password"}
             autoComplete={mode === "signup" ? "new-password" : "current-password"}
-            placeholder={mode === "signup" ? "At least 6 characters" : "Your password"}
+            placeholder={mode === "signup" ? "Create a password" : "Your password"}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            suffix={
-              <button type="button" onClick={() => setShowPw((v) => !v)} className="font-semibold text-brand">
-                {showPw ? "Hide" : "Show"}
-              </button>
-            }
           />
+          {mode === "signup" ? <PasswordRules password={password} /> : null}
           {mode === "signin" ? (
             <div className="mt-2 text-right">
               <button type="button" onClick={forgot} className="text-[13px] font-semibold text-brand">

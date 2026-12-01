@@ -4,16 +4,20 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { api, ApiError } from "@/lib/api";
 import type { Profile } from "@/lib/api-types";
 import { createSupabaseBrowser } from "@/lib/supabase-browser";
+import { passwordProblem } from "@/lib/password";
+import { USERNAME_HINT, usernameProblem } from "@/lib/username";
+import { PasswordInput, PasswordRules } from "@/components/PasswordField";
 import { ACTIVITY, ALLERGENS, CUISINE_GROUPS, DIETS, EQUIPMENT, PACE, closestPace, niceName, toggle, type Pace } from "@/lib/vocab";
 import { dailyTarget, type ActivityLevel, type Goal, type Sex } from "@/server/profile/calories";
 import { BottomNav, Button, Chip, ErrorText, Input, Label, Segmented, Spinner, cx } from "@/components/ui";
 
-type Section = "body" | "food" | "kitchen" | "tastes" | "password" | "delete" | null;
+type Section = "body" | "food" | "kitchen" | "tastes" | "username" | "password" | "delete" | null;
 const num = (s: string) => (s.trim() === "" ? NaN : Number(s.replace(",", ".")));
 const inRange = (n: number, lo: number, hi: number) => Number.isFinite(n) && n >= lo && n <= hi;
 
 export default function SettingsPage() {
   const [email, setEmail] = useState("");
+  const [username, setUsername] = useState<string | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<Section>(null);
@@ -29,6 +33,7 @@ export default function SettingsPage() {
   }, []);
   useEffect(() => {
     load();
+    api<{ username: string | null }>("/api/username").then((r) => setUsername(r.username)).catch(() => {});
     createSupabaseBrowser().auth.getUser().then(({ data }) => setEmail(data.user?.email ?? "")).catch(() => {});
   }, [load]);
 
@@ -67,7 +72,7 @@ export default function SettingsPage() {
       <main className="flex flex-1 flex-col gap-5 px-5 pb-6 pt-14">
         <div>
           <h1 className="mb-1.5 text-[34px] font-semibold leading-none tracking-tight">Settings</h1>
-          <p className="text-[14px] text-ink-muted">{email}</p>
+          <p className="text-[14px] text-ink-muted">{username ? `${username} · ${email}` : email}</p>
         </div>
         <ErrorText>{error}</ErrorText>
         {!profile && !error && <div className="flex justify-center py-10"><Spinner /></div>}
@@ -82,6 +87,7 @@ export default function SettingsPage() {
             {row("tastes", "Cuisines you like", profile.cuisines.length ? profile.cuisines.map(niceName).join(", ") : "None selected", <CuisineEditor initial={profile.cuisines} onSave={(cuisines) => saveProfile({ cuisines })} />)}
 
             <h2 className="text-[17px] font-semibold">Account</h2>
+            {row("username", "Username", username ?? "Not set. Pick one to sign in with it.", <UsernameEditor initial={username ?? ""} onDone={(name) => { setUsername(name); setOpen(null); setNotice("Username saved."); }} />)}
             {row("password", "Change password", "Needs your current password", <PasswordEditor email={email} onDone={() => { setOpen(null); setNotice("Password changed."); }} />)}
             <Button variant="outline" onClick={async () => { await createSupabaseBrowser().auth.signOut(); window.location.assign("/login"); }}>Sign out</Button>
             {row("delete", "Delete account", "Permanently removes your data and login", <DeleteEditor />)}
@@ -227,16 +233,36 @@ function CuisineEditor({ initial, onSave }: { initial: string[]; onSave: (v: str
   );
 }
 
+function UsernameEditor({ initial, onDone }: { initial: string; onDone: (name: string) => void }) {
+  const [name, setName] = useState(initial);
+  const invalid = usernameProblem(name);
+  return (
+    <div className="flex flex-col gap-3">
+      <div>
+        <Label htmlFor="uname">Username</Label>
+        <Input id="uname" autoCapitalize="none" spellCheck={false} maxLength={20} value={name} onChange={(e) => setName(e.target.value)} />
+        <p className="mt-1.5 text-[12px] text-ink-muted">{USERNAME_HINT}</p>
+      </div>
+      <SaveBar
+        disabled={!!invalid || name.trim() === initial}
+        onSave={async () => {
+          onDone((await api<{ username: string }>("/api/username", { method: "PUT", json: { username: name.trim() } })).username);
+        }}
+      />
+    </div>
+  );
+}
+
 function PasswordEditor({ email, onDone }: { email: string; onDone: () => void }) {
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [again, setAgain] = useState("");
-  const problem = next.length < 6 ? "The new password needs at least 6 characters." : next !== again ? "The new passwords don't match." : next === current ? "Pick a password different from the current one." : null;
+  const problem = passwordProblem(next) ?? (next !== again ? "The new passwords don't match." : next === current ? "Pick a password different from the current one." : null);
   return (
     <div className="flex flex-col gap-3">
-      <div><Label htmlFor="pw0">Current password</Label><Input id="pw0" type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} /></div>
-      <div><Label htmlFor="pw1">New password</Label><Input id="pw1" type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} /></div>
-      <div><Label htmlFor="pw2">Repeat new password</Label><Input id="pw2" type="password" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} /></div>
+      <div><Label htmlFor="pw0">Current password</Label><PasswordInput id="pw0" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} /></div>
+      <div><Label htmlFor="pw1">New password</Label><PasswordInput id="pw1" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} /><PasswordRules password={next} /></div>
+      <div><Label htmlFor="pw2">Repeat new password</Label><PasswordInput id="pw2" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} /></div>
       {current && problem ? <ErrorText>{problem}</ErrorText> : null}
       <SaveBar
         disabled={!current || !!problem}

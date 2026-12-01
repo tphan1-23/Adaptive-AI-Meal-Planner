@@ -36,6 +36,10 @@ export default function TodayPage() {
   const [foodOpen, setFoodOpen] = useState(false);
   const [genOpen, setGenOpen] = useState(false);
   const [initial, setInitial] = useState("");
+  const [name, setName] = useState<string | null>(null);
+  useEffect(() => {
+    api<{ username: string | null }>("/api/username").then((r) => setName(r.username)).catch(() => {});
+  }, []);
 
   const load = useCallback(async () => {
     setState((s) => (s === "ready" ? s : "loading")); // keep showing the old data while refreshing
@@ -113,11 +117,12 @@ export default function TodayPage() {
       <main className="flex flex-1 flex-col gap-5 px-5 pb-6 pt-14">
         <div className="flex items-end justify-between">
           <div>
+            {name && <p className="mb-1 text-[14px] font-semibold text-brand">Hi, {name}</p>}
             <p className="mb-1 text-[14px] text-ink-muted">{selectedDate.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}</p>
             <h1 className="text-[34px] font-semibold leading-none tracking-tight">{selectedKey === todayKey ? "Today" : selectedDate.toLocaleDateString(undefined, { weekday: "long" })}</h1>
           </div>
           <Link href="/settings" aria-label="Account and settings" className="flex h-10 w-10 items-center justify-center rounded-full bg-surface text-[15px] font-semibold">
-            {initial}
+            {name ? name.charAt(0).toUpperCase() : initial}
           </Link>
         </div>
 

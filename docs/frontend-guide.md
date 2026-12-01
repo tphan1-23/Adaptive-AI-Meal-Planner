@@ -188,6 +188,11 @@ email-confirmation settings are switched on.
 - From a saved recipe: show the week's days (`GET /api/plan`), then `POST /api/swap { entryId, recipeId }` for the chosen day. `422` means it does not
   fit the user's allergies or diet, so say so.
 
+### Usernames and passwords
+- Sign-up asks for email, username and password (`POST /api/auth/signup`). Sign-in takes an email (straight to
+  Supabase) or a username (`POST /api/auth/login`). Accounts made earlier can pick a username under Settings.
+- New passwords follow `src/lib/password.ts`; use `PasswordInput` (show/hide) and `PasswordRules` (checklist).
+
 ### Forgot password
 - Web: `supabase.auth.resetPasswordForEmail(email, { redirectTo: "<web address>/reset-password" })`. The public `/reset-password` page lets the user pick a new password with `auth.updateUser`. The web request is sent with the implicit flow (`createRecoveryRequestClient`), so the emailed link works in any browser or mail app; the page reads the session from the part of the address after `#` and then removes it. Each link works once, and asking again cancels the older one.
 - Phone: `redirectTo` is `Linking.createURL("reset-password")`; the link opens the app on `reset-password.tsx`, which starts the recovery session from the link and calls `auth.updateUser`.

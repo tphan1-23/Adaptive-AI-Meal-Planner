@@ -19,6 +19,7 @@ export async function deleteAccount(userId: string, password: string) {
   if (!(await passwordIsCorrect(email, password))) throw new HttpError(403, "Wrong password");
 
   await prisma.profile.deleteMany({ where: { id: userId } });
+  await prisma.username.deleteMany({ where: { userId } });
   const del = await admin.auth.admin.deleteUser(userId);
   if (del.error) throw new HttpError(500, "Your data was deleted but the login could not be removed. Please try again.");
   return { deleted: true };

@@ -132,6 +132,7 @@ Other routes owned by the backend lane: `/api/profile`, `/api/logs`, `/api/signa
 | `MealLog` | What was actually eaten (eaten as planned, modified, skipped, ad hoc) for adherence charts. |
 | `UserRecipeSignal` | Raw log of swaps, ratings, favorites and skips. |
 | `UserTagAffinity` | Running per-tag score built from signals and read by `rank.ts`. |
+| `Username` | The name a user is called by and can sign in with, one per user, unique ignoring case. Chosen at sign-up (before the profile exists) or in Settings. |
 | `Ingredient` | USDA subset with a `category`. Used for substitution amounts and for AI-recipe nutrition. |
 
 The latest migration (`20261116222854_add_plan_logs_signals_ai_recipes`) adds the tables above to the original five and enables RLS on them. It assumes `PlanEntry` is still empty because `planId` is required. Apply it with `npx prisma migrate deploy` (or `migrate dev`), then tell the team.
